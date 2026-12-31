@@ -72,6 +72,35 @@ func TestInstanceHealthTracking(t *testing.T) {
 	if hm[domain].Status != HealthStatusUnreachable || hm[domain].LastError != "HTTP 502 Bad Gateway" {
 		t.Fatalf("expected immediate unreachable status after failed active probe, got %+v", hm[domain])
 	}
+
+	users := int64(42)
+	posts := int64(0)
+	peers := int64(128)
+	if err := SaveInstanceMeta(relayState.RedisClient, domain, &InstanceMeta{
+		Software:        "mastodon",
+		SoftwareVersion: "4.3.2",
+		NodeName:        "Test Mastodon",
+		UserCount:       &users,
+		PostCount:       &posts,
+		PeerCount:       &peers,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// Delivery success should preserve cached instance metadata
+	if err := RecordDeliverySuccess(relayState.RedisClient, domain); err != nil {
+		t.Fatal(err)
+	}
+	hm, err = LoadInstanceHealthMap(relayState.RedisClient, []string{domain})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := hm[domain]
+	if h.Software != "mastodon" || h.SoftwareVersion != "4.3.2" || h.NodeName != "Test Mastodon" {
+		t.Fatalf("unexpected software metadata: %+v", h)
+	}
+	if h.UserCount == nil || *h.UserCount != 42 || h.PostCount == nil || *h.PostCount != 0 || h.PeerCount == nil || *h.PeerCount != 128 {
+		t.Fatalf("unexpected count metadata: %+v", h)
+	}
 }
 
 func TestBlockedDomainWithMeta(t *testing.T) {

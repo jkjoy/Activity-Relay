@@ -1,11 +1,14 @@
 package api
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -15,8 +18,11 @@ import (
 	"github.com/yukimochi/Activity-Relay/models"
 )
 
+const maxMetaBodySize = 512 << 10 // 512 KiB
+
 var (
 	healthCheckClient  *http.Client
+	healthCheckScheme  = "https"
 	healthCheckRunning atomic.Bool
 	healthReloadCh     = make(chan struct{}, 1)
 )
@@ -46,50 +52,240 @@ func healthCheckUserAgent() string {
 	return "Activity-Relay HealthCheck"
 }
 
-func probeURL(ctx context.Context, targetURL string, accept string) (bool, string) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, targetURL, nil)
+func fetchProbeBody(ctx context.Context, method string, targetURL string, accept string, reqBody []byte) (int, []byte, error) {
+	var bodyReader io.Reader
+	if len(reqBody) > 0 {
+		bodyReader = bytes.NewReader(reqBody)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, targetURL, bodyReader)
 	if err != nil {
-		return false, err.Error()
+		return 0, nil, err
 	}
 	req.Header.Set("User-Agent", healthCheckUserAgent())
 	if accept != "" {
 		req.Header.Set("Accept", accept)
 	}
+	if len(reqBody) > 0 {
+		req.Header.Set("Content-Type", "application/json")
+	}
 
 	resp, err := getHealthCheckClient().Do(req)
 	if err != nil {
-		return false, err.Error()
+		return 0, nil, err
 	}
-	defer func() {
-		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
-		resp.Body.Close()
-	}()
+	defer resp.Body.Close()
 
-	if resp.StatusCode >= 200 && resp.StatusCode < 400 {
-		return true, ""
-	}
-	return false, fmt.Sprintf("HTTP %d %s", resp.StatusCode, http.StatusText(resp.StatusCode))
+	data, _ := io.ReadAll(io.LimitReader(resp.Body, maxMetaBodySize))
+	return resp.StatusCode, data, nil
 }
 
-// probeInstance checks whether a federated instance is still reachable and serving ActivityPub/NodeInfo.
-func probeInstance(ctx context.Context, domain string, actorID string) (bool, string) {
-	nodeinfoURL := "https://" + domain + "/.well-known/nodeinfo"
-	ok, errMsg := probeURL(ctx, nodeinfoURL, "application/json")
-	if ok {
+func probeURL(ctx context.Context, targetURL string, accept string) (bool, string) {
+	code, _, err := fetchProbeBody(ctx, http.MethodGet, targetURL, accept, nil)
+	if err != nil {
+		return false, err.Error()
+	}
+	if code >= 200 && code < 400 {
 		return true, ""
+	}
+	return false, fmt.Sprintf("HTTP %d %s", code, http.StatusText(code))
+}
+
+func isMisskeyFamily(software string) bool {
+	switch strings.ToLower(strings.TrimSpace(software)) {
+	case "misskey", "sharkey", "firefish", "calckey", "foundkey", "cherrypick", "iceshrimp":
+		return true
+	default:
+		return false
+	}
+}
+
+func selectNodeinfoHref(wellKnownBody []byte) string {
+	var wk struct {
+		Links []struct {
+			Rel  string `json:"rel"`
+			Href string `json:"href"`
+		} `json:"links"`
+	}
+	if err := json.Unmarshal(wellKnownBody, &wk); err != nil {
+		return ""
+	}
+	fallback := ""
+	for _, link := range wk.Links {
+		if link.Href == "" {
+			continue
+		}
+		if strings.Contains(link.Rel, "schema/2.1") {
+			return link.Href
+		}
+		if strings.Contains(link.Rel, "schema/2.0") && fallback == "" {
+			fallback = link.Href
+		}
+	}
+	return fallback
+}
+
+func parseNodeinfoIntoMeta(data []byte, meta *models.InstanceMeta) {
+	var ni struct {
+		Software struct {
+			Name    string `json:"name"`
+			Version string `json:"version"`
+		} `json:"software"`
+		Usage struct {
+			Users struct {
+				Total *int64 `json:"total"`
+			} `json:"users"`
+			LocalPosts *int64 `json:"localPosts"`
+		} `json:"usage"`
+		Metadata struct {
+			NodeName string `json:"nodeName"`
+		} `json:"metadata"`
+	}
+	if err := json.Unmarshal(data, &ni); err != nil {
+		return
+	}
+	if ni.Software.Name != "" {
+		meta.Software = strings.TrimSpace(ni.Software.Name)
+	}
+	if ni.Software.Version != "" {
+		meta.SoftwareVersion = strings.TrimSpace(ni.Software.Version)
+	}
+	if ni.Metadata.NodeName != "" {
+		meta.NodeName = strings.TrimSpace(ni.Metadata.NodeName)
+	}
+	if ni.Usage.Users.Total != nil && *ni.Usage.Users.Total >= 0 {
+		v := *ni.Usage.Users.Total
+		meta.UserCount = &v
+	}
+	if ni.Usage.LocalPosts != nil && *ni.Usage.LocalPosts >= 0 {
+		v := *ni.Usage.LocalPosts
+		meta.PostCount = &v
+	}
+}
+
+func enrichFromMastodonInstanceAPI(ctx context.Context, base string, meta *models.InstanceMeta) bool {
+	code, data, err := fetchProbeBody(ctx, http.MethodGet, base+"/api/v1/instance", "application/json", nil)
+	if err != nil || code < 200 || code >= 300 || len(data) == 0 {
+		return false
+	}
+	var inst struct {
+		Title   string `json:"title"`
+		Version string `json:"version"`
+		Stats   struct {
+			UserCount   *int64 `json:"user_count"`
+			StatusCount *int64 `json:"status_count"`
+			DomainCount *int64 `json:"domain_count"`
+		} `json:"stats"`
+	}
+	if err := json.Unmarshal(data, &inst); err != nil {
+		return false
+	}
+	if meta.NodeName == "" && inst.Title != "" {
+		meta.NodeName = strings.TrimSpace(inst.Title)
+	}
+	if meta.SoftwareVersion == "" && inst.Version != "" {
+		meta.SoftwareVersion = strings.TrimSpace(inst.Version)
+	}
+	if meta.UserCount == nil && inst.Stats.UserCount != nil && *inst.Stats.UserCount >= 0 {
+		v := *inst.Stats.UserCount
+		meta.UserCount = &v
+	}
+	if meta.PostCount == nil && inst.Stats.StatusCount != nil && *inst.Stats.StatusCount >= 0 {
+		v := *inst.Stats.StatusCount
+		meta.PostCount = &v
+	}
+	if inst.Stats.DomainCount != nil && *inst.Stats.DomainCount >= 0 {
+		v := *inst.Stats.DomainCount
+		meta.PeerCount = &v
+		return true
+	}
+	return inst.Version != "" || inst.Stats.UserCount != nil
+}
+
+func enrichFromMisskeyStatsAPI(ctx context.Context, base string, meta *models.InstanceMeta) bool {
+	code, data, err := fetchProbeBody(ctx, http.MethodPost, base+"/api/stats", "application/json", []byte("{}"))
+	if err != nil || code < 200 || code >= 300 || len(data) == 0 {
+		return false
+	}
+	var stats struct {
+		Instances          *int64 `json:"instances"`
+		OriginalUsersCount *int64 `json:"originalUsersCount"`
+		OriginalNotesCount *int64 `json:"originalNotesCount"`
+	}
+	if err := json.Unmarshal(data, &stats); err != nil {
+		return false
+	}
+	if meta.UserCount == nil && stats.OriginalUsersCount != nil && *stats.OriginalUsersCount >= 0 {
+		v := *stats.OriginalUsersCount
+		meta.UserCount = &v
+	}
+	if meta.PostCount == nil && stats.OriginalNotesCount != nil && *stats.OriginalNotesCount >= 0 {
+		v := *stats.OriginalNotesCount
+		meta.PostCount = &v
+	}
+	if stats.Instances != nil && *stats.Instances >= 0 {
+		v := *stats.Instances
+		meta.PeerCount = &v
+		return true
+	}
+	return false
+}
+
+func fetchInstanceMetadata(ctx context.Context, domain string, wellKnownBody []byte) *models.InstanceMeta {
+	meta := &models.InstanceMeta{}
+	base := healthCheckScheme + "://" + domain
+
+	if href := selectNodeinfoHref(wellKnownBody); href != "" {
+		if u, err := url.Parse(href); err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Host != "" {
+			if code, body, err := fetchProbeBody(ctx, http.MethodGet, href, "application/json", nil); err == nil && code >= 200 && code < 300 {
+				parseNodeinfoIntoMeta(body, meta)
+			}
+		}
+	}
+
+	if isMisskeyFamily(meta.Software) {
+		enrichFromMisskeyStatsAPI(ctx, base, meta)
+	} else {
+		ok := enrichFromMastodonInstanceAPI(ctx, base, meta)
+		if !ok && meta.PeerCount == nil {
+			enrichFromMisskeyStatsAPI(ctx, base, meta)
+		}
+	}
+
+	if meta.Software == "" && meta.SoftwareVersion == "" && meta.NodeName == "" &&
+		meta.UserCount == nil && meta.PostCount == nil && meta.PeerCount == nil {
+		return nil
+	}
+	return meta
+}
+
+// probeInstance checks whether a federated instance is reachable and collects its NodeInfo/API metadata.
+func probeInstance(ctx context.Context, domain string, actorID string) (bool, string, *models.InstanceMeta) {
+	nodeinfoURL := healthCheckScheme + "://" + domain + "/.well-known/nodeinfo"
+	code, wellKnownBody, err := fetchProbeBody(ctx, http.MethodGet, nodeinfoURL, "application/json", nil)
+	if err == nil && code >= 200 && code < 400 {
+		meta := fetchInstanceMetadata(ctx, domain, wellKnownBody)
+		return true, "", meta
+	}
+
+	errMsg := ""
+	if err != nil {
+		errMsg = err.Error()
+	} else {
+		errMsg = fmt.Sprintf("HTTP %d %s", code, http.StatusText(code))
 	}
 
 	if actorID != "" {
 		actorOK, actorErr := probeURL(ctx, actorID, "application/activity+json, application/ld+json")
 		if actorOK {
-			return true, ""
+			meta := fetchInstanceMetadata(ctx, domain, nil)
+			return true, "", meta
 		}
 		if actorErr != "" {
 			errMsg = actorErr
 		}
 	}
 
-	return false, errMsg
+	return false, errMsg, nil
 }
 
 type probeTarget struct {
@@ -137,11 +333,14 @@ func CheckSingleInstance(ctx context.Context, domain string) (models.InstanceHea
 		return models.InstanceHealth{}, errors.New("domain is not subscribed to this relay")
 	}
 
-	probeCtx, cancel := context.WithTimeout(ctx, 12*time.Second)
+	probeCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 
-	ok, errMsg := probeInstance(probeCtx, domain, actorID)
+	ok, errMsg, meta := probeInstance(probeCtx, domain, actorID)
 	_ = models.RecordHealthCheckResult(RelayState.RedisClient, domain, ok, errMsg)
+	if meta != nil {
+		_ = models.SaveInstanceMeta(RelayState.RedisClient, domain, meta)
+	}
 
 	healthMap, err := models.LoadInstanceHealthMap(RelayState.RedisClient, []string{domain})
 	if err != nil {
@@ -190,11 +389,14 @@ func CheckAllInstances(ctx context.Context) (HealthCheckSummary, error) {
 				if ctx.Err() != nil {
 					return
 				}
-				probeCtx, cancel := context.WithTimeout(ctx, 12*time.Second)
-				ok, errMsg := probeInstance(probeCtx, target.Domain, target.ActorID)
+				probeCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+				ok, errMsg, meta := probeInstance(probeCtx, target.Domain, target.ActorID)
 				cancel()
 
 				_ = models.RecordHealthCheckResult(RelayState.RedisClient, target.Domain, ok, errMsg)
+				if meta != nil {
+					_ = models.SaveInstanceMeta(RelayState.RedisClient, target.Domain, meta)
+				}
 				if ok {
 					onlineCount.Add(1)
 				} else {

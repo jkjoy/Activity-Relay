@@ -634,6 +634,41 @@ a {
   flex-wrap: wrap;
 }
 
+.instance-stats {
+  margin-top: 6px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.metric-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.78rem;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--surface-subtle);
+  color: var(--text-secondary);
+}
+
+.metric-chip strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.node-name {
+  font-size: 0.84rem;
+  color: var(--text-secondary);
+  font-weight: 400;
+}
+
+.badge-blue {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
 .error-line {
   margin-top: 6px;
   font-size: 0.8rem;

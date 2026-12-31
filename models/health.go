@@ -16,16 +16,32 @@ const (
 	HealthStatusUnreachable = "unreachable"
 )
 
-// InstanceHealth stores connectivity and delivery failure tracking for a federated domain.
+// InstanceMeta stores discovered metadata for a federated instance.
+type InstanceMeta struct {
+	Software        string `json:"software,omitempty"`
+	SoftwareVersion string `json:"softwareVersion,omitempty"`
+	NodeName        string `json:"nodeName,omitempty"`
+	UserCount       *int64 `json:"userCount,omitempty"`
+	PostCount       *int64 `json:"postCount,omitempty"`
+	PeerCount       *int64 `json:"peerCount,omitempty"`
+}
+
+// InstanceHealth stores connectivity, delivery failure tracking, and instance metadata for a federated domain.
 type InstanceHealth struct {
-	Domain        string `json:"domain"`
-	Status        string `json:"status"`
-	FailCount     int    `json:"failCount"`
-	LastError     string `json:"lastError,omitempty"`
-	FirstFailedAt int64  `json:"firstFailedAt,omitempty"`
-	LastFailedAt  int64  `json:"lastFailedAt,omitempty"`
-	LastSuccessAt int64  `json:"lastSuccessAt,omitempty"`
-	LastCheckedAt int64  `json:"lastCheckedAt,omitempty"`
+	Domain          string `json:"domain"`
+	Status          string `json:"status"`
+	FailCount       int    `json:"failCount"`
+	LastError       string `json:"lastError,omitempty"`
+	FirstFailedAt   int64  `json:"firstFailedAt,omitempty"`
+	LastFailedAt    int64  `json:"lastFailedAt,omitempty"`
+	LastSuccessAt   int64  `json:"lastSuccessAt,omitempty"`
+	LastCheckedAt   int64  `json:"lastCheckedAt,omitempty"`
+	Software        string `json:"software,omitempty"`
+	SoftwareVersion string `json:"softwareVersion,omitempty"`
+	NodeName        string `json:"nodeName,omitempty"`
+	UserCount       *int64 `json:"userCount,omitempty"`
+	PostCount       *int64 `json:"postCount,omitempty"`
+	PeerCount       *int64 `json:"peerCount,omitempty"`
 }
 
 // BlockedDomainMeta stores metadata for a blacklisted federated domain.
@@ -132,7 +148,49 @@ func RecordHealthCheckResult(redisClient *redis.Client, domain string, reachable
 	).Err()
 }
 
-// LoadInstanceHealthMap fetches health status records for the specified domains in one pipeline.
+// SaveInstanceMeta persists discovered software/version/count metadata on relay:health:<domain>.
+func SaveInstanceMeta(redisClient *redis.Client, domain string, meta *InstanceMeta) error {
+	if redisClient == nil || domain == "" || meta == nil {
+		return nil
+	}
+	fields := make(map[string]interface{})
+	if s := strings.TrimSpace(meta.Software); s != "" {
+		fields["software"] = truncateString(s, 64)
+	}
+	if v := strings.TrimSpace(meta.SoftwareVersion); v != "" {
+		fields["software_version"] = truncateString(v, 64)
+	}
+	if n := strings.TrimSpace(meta.NodeName); n != "" {
+		fields["node_name"] = truncateString(n, 120)
+	}
+	if meta.UserCount != nil && *meta.UserCount >= 0 {
+		fields["user_count"] = strconv.FormatInt(*meta.UserCount, 10)
+	}
+	if meta.PostCount != nil && *meta.PostCount >= 0 {
+		fields["post_count"] = strconv.FormatInt(*meta.PostCount, 10)
+	}
+	if meta.PeerCount != nil && *meta.PeerCount >= 0 {
+		fields["peer_count"] = strconv.FormatInt(*meta.PeerCount, 10)
+	}
+	if len(fields) == 0 {
+		return nil
+	}
+	return redisClient.HSet(context.TODO(), "relay:health:"+domain, fields).Err()
+}
+
+func parseOptionalInt64(raw string) *int64 {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil
+	}
+	v, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || v < 0 {
+		return nil
+	}
+	return &v
+}
+
+// LoadInstanceHealthMap fetches health status and metadata records for the specified domains in one pipeline.
 func LoadInstanceHealthMap(redisClient *redis.Client, domains []string) (map[string]InstanceHealth, error) {
 	result := make(map[string]InstanceHealth, len(domains))
 	if redisClient == nil || len(domains) == 0 {
@@ -144,7 +202,8 @@ func LoadInstanceHealthMap(redisClient *redis.Client, domains []string) (map[str
 	statCmds := make([]*redis.StringCmd, len(domains))
 	for i, domain := range domains {
 		healthCmds[i] = pipe.HMGet(context.TODO(), "relay:health:"+domain,
-			"status", "fail_count", "last_error", "first_failed_at", "last_failed_at", "last_success_at", "last_checked_at")
+			"status", "fail_count", "last_error", "first_failed_at", "last_failed_at", "last_success_at", "last_checked_at",
+			"software", "software_version", "node_name", "user_count", "post_count", "peer_count")
 		statCmds[i] = pipe.HGet(context.TODO(), "relay:statistics:"+domain, "last_error")
 	}
 	_, _ = pipe.Exec(context.TODO())
@@ -168,14 +227,20 @@ func LoadInstanceHealthMap(redisClient *redis.Client, domains []string) (map[str
 		lastCheckedAt, _ := strconv.ParseInt(sliceStringValue(values, 6), 10, 64)
 
 		result[domain] = InstanceHealth{
-			Domain:        domain,
-			Status:        status,
-			FailCount:     failCount,
-			LastError:     lastErr,
-			FirstFailedAt: firstFailedAt,
-			LastFailedAt:  lastFailedAt,
-			LastSuccessAt: lastSuccessAt,
-			LastCheckedAt: lastCheckedAt,
+			Domain:          domain,
+			Status:          status,
+			FailCount:       failCount,
+			LastError:       lastErr,
+			FirstFailedAt:   firstFailedAt,
+			LastFailedAt:    lastFailedAt,
+			LastSuccessAt:   lastSuccessAt,
+			LastCheckedAt:   lastCheckedAt,
+			Software:        sliceStringValue(values, 7),
+			SoftwareVersion: sliceStringValue(values, 8),
+			NodeName:        sliceStringValue(values, 9),
+			UserCount:       parseOptionalInt64(sliceStringValue(values, 10)),
+			PostCount:       parseOptionalInt64(sliceStringValue(values, 11)),
+			PeerCount:       parseOptionalInt64(sliceStringValue(values, 12)),
 		}
 	}
 
@@ -266,9 +331,13 @@ func (config *RelayState) ListPendingFollows() ([]PendingFollow, error) {
 }
 
 func truncateError(msg string) string {
+	return truncateString(msg, 300)
+}
+
+func truncateString(msg string, maxLen int) string {
 	msg = strings.TrimSpace(msg)
-	if len(msg) > 300 {
-		return msg[:300]
+	if len(msg) > maxLen {
+		return msg[:maxLen]
 	}
 	return msg
 }

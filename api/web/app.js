@@ -53,6 +53,54 @@
     return 'ActivityPub';
   }
 
+  function formatSoftware(software, version) {
+    const map = {
+      mastodon: 'Mastodon',
+      misskey: 'Misskey',
+      pleroma: 'Pleroma',
+      akkoma: 'Akkoma',
+      gotosocial: 'GoToSocial',
+      sharkey: 'Sharkey',
+      firefish: 'Firefish',
+      calckey: 'Calckey',
+      iceshrimp: 'Iceshrimp',
+      pixelfed: 'Pixelfed',
+      lemmy: 'Lemmy',
+      peertube: 'PeerTube',
+      friendica: 'Friendica',
+      wordpress: 'WordPress',
+    };
+    const rawName = String(software || '').trim();
+    const niceName = map[rawName.toLowerCase()] || rawName;
+    const ver = String(version || '').trim();
+    if (niceName && ver) return niceName + ' ' + ver;
+    return niceName || ver;
+  }
+
+  function formatCount(val) {
+    if (val === null || val === undefined || Number.isNaN(Number(val))) return '-';
+    return Number(val).toLocaleString('zh-CN');
+  }
+
+  function renderMetricsHTML(item) {
+    const hasAny = item.userCount !== undefined && item.userCount !== null ||
+      item.postCount !== undefined && item.postCount !== null ||
+      item.peerCount !== undefined && item.peerCount !== null;
+    if (!hasAny) return '';
+    return `
+      <div class="instance-stats tabular">
+        <span class="metric-chip">用户 <strong>${escapeHTML(formatCount(item.userCount))}</strong></span>
+        <span class="metric-chip">消息 <strong>${escapeHTML(formatCount(item.postCount))}</strong></span>
+        <span class="metric-chip">互联 <strong>${escapeHTML(formatCount(item.peerCount))}</strong></span>
+      </div>`;
+  }
+
+  function renderVersionBadge(item) {
+    const label = formatSoftware(item.software, item.softwareVersion);
+    if (!label) return '';
+    return `<span class="badge badge-blue mono">${escapeHTML(label)}</span>`;
+  }
+
   function showToast(msg, type = 'default') {
     const container = document.getElementById('toastContainer');
     const el = document.createElement('div');
@@ -140,7 +188,11 @@
 
     if (state.activeTab === 'joined') {
       const items = (state.data.joined || []).filter((item) =>
-        !q || item.domain.toLowerCase().includes(q)
+        !q ||
+        item.domain.toLowerCase().includes(q) ||
+        (item.software || '').toLowerCase().includes(q) ||
+        (item.softwareVersion || '').toLowerCase().includes(q) ||
+        (item.nodeName || '').toLowerCase().includes(q)
       );
       if (items.length === 0) {
         container.innerHTML = `
@@ -157,6 +209,9 @@
         const limitedBadge = item.limited
           ? '<span class="badge badge-indigo">限制转发</span>'
           : '';
+        const nodeNameHTML = item.nodeName && item.nodeName.toLowerCase() !== item.domain.toLowerCase()
+          ? `<span class="node-name">${escapeHTML(item.nodeName)}</span>`
+          : '';
         const checkedInfo = item.lastSuccessAt
           ? '最近正常通信：' + escapeHTML(formatTime(item.lastSuccessAt))
           : (item.lastCheckedAt ? '最近检测：' + escapeHTML(formatTime(item.lastCheckedAt)) : '等待首次通信或检测');
@@ -167,10 +222,13 @@
               <div class="instance-info">
                 <div class="instance-title-line">
                   <a class="domain-link mono" href="${domainHref(item.domain)}" target="_blank" rel="noopener noreferrer">${escapeHTML(item.domain)}</a>
+                  ${nodeNameHTML}
                   ${statusBadge}
+                  ${renderVersionBadge(item)}
                   <span class="badge badge-muted">${escapeHTML(protocolLabel(item.protocol))}</span>
                   ${limitedBadge}
                 </div>
+                ${renderMetricsHTML(item)}
                 <div class="instance-meta tabular">
                   <span>${checkedInfo}</span>
                 </div>
@@ -185,7 +243,9 @@
       const items = (state.data.unreachable || []).filter((item) =>
         !q ||
         item.domain.toLowerCase().includes(q) ||
-        (item.lastError || '').toLowerCase().includes(q)
+        (item.lastError || '').toLowerCase().includes(q) ||
+        (item.software || '').toLowerCase().includes(q) ||
+        (item.nodeName || '').toLowerCase().includes(q)
       );
       if (items.length === 0) {
         container.innerHTML = `
@@ -202,8 +262,10 @@
               <div class="instance-title-line">
                 <a class="domain-link mono" href="${domainHref(item.domain)}" target="_blank" rel="noopener noreferrer">${escapeHTML(item.domain)}</a>
                 <span class="badge badge-amber"><span class="dot dot-amber"></span>已失联 · 失败 ${escapeHTML(item.failCount || 1)} 次</span>
+                ${renderVersionBadge(item)}
                 <span class="badge badge-muted">${escapeHTML(protocolLabel(item.protocol))}</span>
               </div>
+              ${renderMetricsHTML(item)}
               <div class="instance-meta tabular">
                 <span>首次异常：${escapeHTML(formatTime(item.firstFailedAt))}</span>
                 <span>最近失败：${escapeHTML(formatTime(item.lastFailedAt || item.lastCheckedAt))}</span>

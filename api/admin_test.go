@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -383,4 +384,71 @@ func TestAdminAuthAndManagementFlow(t *testing.T) {
 	if badIntervalRec.Code != http.StatusBadRequest {
 		t.Fatalf("expected 400 for sub-1m interval, got %d", badIntervalRec.Code)
 	}
+}
+
+func TestProbeInstanceMetadataMastodonAndMisskey(t *testing.T) {
+	origClient := healthCheckClient
+	origScheme := healthCheckScheme
+	t.Cleanup(func() {
+		healthCheckClient = origClient
+		healthCheckScheme = origScheme
+	})
+	healthCheckScheme = "http"
+
+	t.Run("Mastodon NodeInfo + /api/v1/instance", func(t *testing.T) {
+		var srv *httptest.Server
+		srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/.well-known/nodeinfo":
+				_, _ = w.Write([]byte(`{"links":[{"rel":"http://nodeinfo.diaspora.software/ns/schema/2.1","href":"` + srv.URL + `/nodeinfo/2.1"}]}`))
+			case "/nodeinfo/2.1":
+				_, _ = w.Write([]byte(`{"software":{"name":"mastodon","version":"4.3.2"},"usage":{"users":{"total":321},"localPosts":9876},"metadata":{"nodeName":"Masto Demo"}}`))
+			case "/api/v1/instance":
+				_, _ = w.Write([]byte(`{"title":"Masto Demo","version":"4.3.2","stats":{"user_count":321,"status_count":9876,"domain_count":1540}}`))
+			default:
+				http.NotFound(w, r)
+			}
+		}))
+		defer srv.Close()
+		healthCheckClient = srv.Client()
+
+		u, _ := url.Parse(srv.URL)
+		ok, errMsg, meta := probeInstance(context.Background(), u.Host, "")
+		if !ok || errMsg != "" || meta == nil {
+			t.Fatalf("expected reachable mastodon meta, ok=%v err=%q meta=%+v", ok, errMsg, meta)
+		}
+		if meta.Software != "mastodon" || meta.SoftwareVersion != "4.3.2" || meta.NodeName != "Masto Demo" {
+			t.Fatalf("unexpected software meta: %+v", meta)
+		}
+		if meta.UserCount == nil || *meta.UserCount != 321 || meta.PostCount == nil || *meta.PostCount != 9876 || meta.PeerCount == nil || *meta.PeerCount != 1540 {
+			t.Fatalf("unexpected mastodon counts: %+v", meta)
+		}
+	})
+
+	t.Run("Misskey NodeInfo + POST /api/stats", func(t *testing.T) {
+		var srv *httptest.Server
+		srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch {
+			case r.URL.Path == "/.well-known/nodeinfo":
+				_, _ = w.Write([]byte(`{"links":[{"rel":"http://nodeinfo.diaspora.software/ns/schema/2.1","href":"` + srv.URL + `/nodeinfo/2.1"}]}`))
+			case r.URL.Path == "/nodeinfo/2.1":
+				_, _ = w.Write([]byte(`{"software":{"name":"misskey","version":"2025.3.0"},"usage":{"users":{"total":88},"localPosts":4500},"metadata":{"nodeName":"Misskey Hub"}}`))
+			case r.URL.Path == "/api/stats" && r.Method == http.MethodPost:
+				_, _ = w.Write([]byte(`{"instances":890,"originalUsersCount":88,"originalNotesCount":4500}`))
+			default:
+				http.NotFound(w, r)
+			}
+		}))
+		defer srv.Close()
+		healthCheckClient = srv.Client()
+
+		u, _ := url.Parse(srv.URL)
+		ok, errMsg, meta := probeInstance(context.Background(), u.Host, "")
+		if !ok || errMsg != "" || meta == nil {
+			t.Fatalf("expected reachable misskey meta, ok=%v err=%q meta=%+v", ok, errMsg, meta)
+		}
+		if meta.Software != "misskey" || meta.SoftwareVersion != "2025.3.0" || meta.PeerCount == nil || *meta.PeerCount != 890 {
+			t.Fatalf("unexpected misskey meta: %+v", meta)
+		}
+	})
 }

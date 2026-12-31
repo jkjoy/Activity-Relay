@@ -40,19 +40,25 @@ var adminFailDelay = 500 * time.Millisecond
 
 // FederatedInstanceView represents a joined or unreachable federated instance in API responses.
 type FederatedInstanceView struct {
-	Domain         string `json:"domain"`
-	Protocol       string `json:"protocol"` // subscriber | follower | both
-	InboxURL       string `json:"inboxUrl,omitempty"`
-	ActorID        string `json:"actorId,omitempty"`
-	MutuallyFollow bool   `json:"mutuallyFollow,omitempty"`
-	Limited        bool   `json:"limited"`
-	Status         string `json:"status"` // online | unknown | unreachable
-	FailCount      int    `json:"failCount"`
-	LastError      string `json:"lastError,omitempty"`
-	FirstFailedAt  int64  `json:"firstFailedAt,omitempty"`
-	LastFailedAt   int64  `json:"lastFailedAt,omitempty"`
-	LastSuccessAt  int64  `json:"lastSuccessAt,omitempty"`
-	LastCheckedAt  int64  `json:"lastCheckedAt,omitempty"`
+	Domain          string `json:"domain"`
+	Protocol        string `json:"protocol"` // subscriber | follower | both
+	InboxURL        string `json:"inboxUrl,omitempty"`
+	ActorID         string `json:"actorId,omitempty"`
+	MutuallyFollow  bool   `json:"mutuallyFollow,omitempty"`
+	Limited         bool   `json:"limited"`
+	Status          string `json:"status"` // online | unknown | unreachable
+	FailCount       int    `json:"failCount"`
+	LastError       string `json:"lastError,omitempty"`
+	FirstFailedAt   int64  `json:"firstFailedAt,omitempty"`
+	LastFailedAt    int64  `json:"lastFailedAt,omitempty"`
+	LastSuccessAt   int64  `json:"lastSuccessAt,omitempty"`
+	LastCheckedAt   int64  `json:"lastCheckedAt,omitempty"`
+	Software        string `json:"software,omitempty"`
+	SoftwareVersion string `json:"softwareVersion,omitempty"`
+	NodeName        string `json:"nodeName,omitempty"`
+	UserCount       *int64 `json:"userCount,omitempty"`
+	PostCount       *int64 `json:"postCount,omitempty"`
+	PeerCount       *int64 `json:"peerCount,omitempty"`
 }
 
 // RelayInfoView holds public relay identity metadata.
@@ -600,6 +606,12 @@ func buildFederatedLists(includeInternal bool) (joined []FederatedInstanceView, 
 			item.LastFailedAt = h.LastFailedAt
 			item.LastSuccessAt = h.LastSuccessAt
 			item.LastCheckedAt = h.LastCheckedAt
+			item.Software = h.Software
+			item.SoftwareVersion = h.SoftwareVersion
+			item.NodeName = h.NodeName
+			item.UserCount = h.UserCount
+			item.PostCount = h.PostCount
+			item.PeerCount = h.PeerCount
 		}
 		if item.Status == models.HealthStatusUnreachable {
 			unreachable = append(unreachable, *item)
