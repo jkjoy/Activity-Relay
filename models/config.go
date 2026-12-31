@@ -32,11 +32,23 @@ type RelayConfig struct {
 	jobConcurrency       int
 	outboundBlockedCIDRs []netip.Prefix
 	outboundTransport    *http.Transport
+	adminPassword        string
+	unreachableThreshold int
+	healthCheckInterval  time.Duration
 }
 
 // NewRelayConfig create valid RelayConfig from viper configuration.
 func NewRelayConfig() (*RelayConfig, error) {
 	if err := viper.BindEnv("OUTBOUND_BLOCKED_CIDRS"); err != nil {
+		return nil, err
+	}
+	if err := viper.BindEnv("ADMIN_PASSWORD"); err != nil {
+		return nil, err
+	}
+	if err := viper.BindEnv("UNREACHABLE_THRESHOLD"); err != nil {
+		return nil, err
+	}
+	if err := viper.BindEnv("HEALTH_CHECK_INTERVAL"); err != nil {
 		return nil, err
 	}
 	domain, err := url.ParseRequestURI("https://" + viper.GetString("RELAY_DOMAIN"))
@@ -84,6 +96,22 @@ func NewRelayConfig() (*RelayConfig, error) {
 
 	serverBind := viper.GetString("RELAY_BIND")
 
+	unreachableThreshold := viper.GetInt("UNREACHABLE_THRESHOLD")
+	if unreachableThreshold < 1 {
+		unreachableThreshold = 3
+	}
+
+	healthCheckInterval := 30 * time.Minute
+	if rawInterval := viper.GetString("HEALTH_CHECK_INTERVAL"); rawInterval != "" {
+		if rawInterval == "0" || rawInterval == "off" || rawInterval == "disabled" {
+			healthCheckInterval = 0
+		} else if parsed, err := time.ParseDuration(rawInterval); err == nil && parsed >= 0 {
+			healthCheckInterval = parsed
+		} else {
+			logrus.Warn("HEALTH_CHECK_INTERVAL: INVALID VALUE, USING DEFAULT 30m.")
+		}
+	}
+
 	relayConfig := &RelayConfig{
 		actorKey:             privateKey,
 		domain:               domain,
@@ -96,6 +124,9 @@ func NewRelayConfig() (*RelayConfig, error) {
 		serviceImageURL:      imageURL,
 		jobConcurrency:       jobConcurrency,
 		outboundBlockedCIDRs: outboundBlockedCIDRs,
+		adminPassword:        viper.GetString("ADMIN_PASSWORD"),
+		unreachableThreshold: unreachableThreshold,
+		healthCheckInterval:  healthCheckInterval,
 	}
 	relayConfig.outboundTransport = newOutboundHTTPTransport(outboundBlockedCIDRs)
 	httpClient = relayConfig.OutboundHTTPClient(10 * time.Second)
@@ -115,6 +146,45 @@ func (relayConfig *RelayConfig) ServerHostname() *url.URL {
 // ServerServiceName is API Server's servername definition.
 func (relayConfig *RelayConfig) ServerServiceName() string {
 	return relayConfig.serviceName
+}
+
+// ServiceSummary returns the configured relay summary.
+func (relayConfig *RelayConfig) ServiceSummary() string {
+	return relayConfig.serviceSummary
+}
+
+// ServiceIconURL returns the configured relay icon URL string, or empty if unset.
+func (relayConfig *RelayConfig) ServiceIconURL() string {
+	if relayConfig.serviceIconURL == nil {
+		return ""
+	}
+	return relayConfig.serviceIconURL.String()
+}
+
+// ServiceImageURL returns the configured relay header image URL string, or empty if unset.
+func (relayConfig *RelayConfig) ServiceImageURL() string {
+	if relayConfig.serviceImageURL == nil {
+		return ""
+	}
+	return relayConfig.serviceImageURL.String()
+}
+
+// AdminPassword returns the configured password for the web admin panel.
+func (relayConfig *RelayConfig) AdminPassword() string {
+	return relayConfig.adminPassword
+}
+
+// UnreachableThreshold returns the consecutive failure count required to mark an instance unreachable.
+func (relayConfig *RelayConfig) UnreachableThreshold() int {
+	if relayConfig.unreachableThreshold < 1 {
+		return 3
+	}
+	return relayConfig.unreachableThreshold
+}
+
+// HealthCheckInterval returns the interval for periodic background health checks (0 disables it).
+func (relayConfig *RelayConfig) HealthCheckInterval() time.Duration {
+	return relayConfig.healthCheckInterval
 }
 
 // JobConcurrency is API Worker's jobConcurrency definition.

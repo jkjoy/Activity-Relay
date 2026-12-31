@@ -248,6 +248,8 @@ func (config *RelayState) AddSubscriber(domain Subscriber) {
 func (config *RelayState) DelSubscriber(domain string) {
 	config.RedisClient.Del(context.TODO(), "relay:subscription:"+domain).Result()
 	config.RedisClient.Del(context.TODO(), "relay:pending:"+domain).Result()
+	config.RedisClient.Del(context.TODO(), "relay:health:"+domain).Result()
+	config.RedisClient.Del(context.TODO(), "relay:statistics:"+domain).Result()
 
 	config.refresh()
 }
@@ -292,6 +294,8 @@ func (config *RelayState) UpdateFollowerStatus(domain string, mutuallyFollow boo
 func (config *RelayState) DelFollower(domain string) {
 	config.RedisClient.Del(context.TODO(), "relay:follower:"+domain).Result()
 	config.RedisClient.Del(context.TODO(), "relay:pending:"+domain).Result()
+	config.RedisClient.Del(context.TODO(), "relay:health:"+domain).Result()
+	config.RedisClient.Del(context.TODO(), "relay:statistics:"+domain).Result()
 
 	config.refresh()
 }
@@ -315,6 +319,7 @@ func (config *RelayState) SetBlockedDomain(domain string, value bool) {
 		config.RedisClient.HSet(context.TODO(), "relay:config:blockedDomain", domain, "1").Result()
 	} else {
 		config.RedisClient.HDel(context.TODO(), "relay:config:blockedDomain", domain).Result()
+		config.RedisClient.Del(context.TODO(), "relay:block_meta:"+domain).Result()
 	}
 
 	config.refresh()

@@ -56,6 +56,9 @@ JOB_CONCURRENCY: 50
 # RELAY_ICON: https://
 # RELAY_IMAGE: https://
 # OUTBOUND_BLOCKED_CIDRS: 203.0.113.10/32,198.51.100.0/24
+# ADMIN_PASSWORD: change-me-strong-password
+# UNREACHABLE_THRESHOLD: 3
+# HEALTH_CHECK_INTERVAL: 30m
 ```
 
 ### Environment Variable
@@ -72,6 +75,18 @@ JOB_CONCURRENCY: 50
  - RELAY_ICON
  - RELAY_IMAGE
  - OUTBOUND_BLOCKED_CIDRS (optional; comma-separated CIDRs; configurable via YAML or environment variable)
+ - ADMIN_PASSWORD (optional; enables the web management panel at `/admin` when set)
+ - UNREACHABLE_THRESHOLD (optional; consecutive delivery failures before marking an instance unreachable, default `3`)
+ - HEALTH_CHECK_INTERVAL (optional; periodic connectivity probe interval such as `30m` or `0` to disable, default `30m`)
+
+## Web Frontend & Admin Panel
+
+- **Public Federation List (`/`)**: Displays relay subscription addresses and searchable lists of joined (online) instances, unreachable instances, and blacklisted instances. Public JSON API is available at `GET /api/public/status`.
+- **Management Panel (`/admin`)**: Password-protected via `ADMIN_PASSWORD` (cookie session or `Authorization: Bearer <ADMIN_PASSWORD>`). Supports:
+  - Active connectivity probing (single instance or full scan)
+  - Deleting individual or selected invalid/unreachable instances, plus one-click pruning of all unreachable instances
+  - Blocking/banning undesirable federated domains with reason (automatically removes active subscriptions/followers and blocks future follow & relay activities) and unblocking
+  - Toggling limited domains, approving/rejecting pending follow requests, and updating `person-only` / `manually-accept` settings
 
 ## How to Use Relay (for Relay Customers)
 

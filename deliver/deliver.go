@@ -36,10 +36,19 @@ func relayActivityV2(args ...string) error {
 	}
 
 	err = sendActivity(inboxURL, RelayActor.PublicKey.ID, []byte(body), GlobalConfig.ActorKey())
+	domain, parseErr := url.Parse(inboxURL)
 	if err != nil {
-		domain, _ := url.Parse(inboxURL)
-		pushErrorLogScript := "local change = redis.call('HSETNX', KEYS[1], 'last_error', ARGV[1]); if change == 1 then redis.call('EXPIRE', KEYS[1], ARGV[2]) end;"
-		RedisClient.Eval(context.TODO(), pushErrorLogScript, []string{"relay:statistics:" + domain.Host}, err.Error(), 60).Result()
+		if parseErr == nil && domain.Host != "" {
+			pushErrorLogScript := "local change = redis.call('HSETNX', KEYS[1], 'last_error', ARGV[1]); if change == 1 then redis.call('EXPIRE', KEYS[1], ARGV[2]) end;"
+			RedisClient.Eval(context.TODO(), pushErrorLogScript, []string{"relay:statistics:" + domain.Host}, err.Error(), 60).Result()
+			threshold := 3
+			if GlobalConfig != nil {
+				threshold = GlobalConfig.UnreachableThreshold()
+			}
+			_ = models.RecordDeliveryFailure(RedisClient, domain.Host, err.Error(), threshold)
+		}
+	} else if parseErr == nil && domain.Host != "" {
+		_ = models.RecordDeliverySuccess(RedisClient, domain.Host)
 	}
 	reductionRemainCountScript := "local remain_count = redis.call('HINCRBY', KEYS[1], 'remain_count', -1); if remain_count < 1 then redis.call('DEL', KEYS[1]) end;"
 	RedisClient.Eval(context.TODO(), reductionRemainCountScript, []string{"relay:activity:" + activityID}).Result()

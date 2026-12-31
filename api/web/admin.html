@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Activity-Relay 管理面板</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%232563eb' stroke-width='2'%3E%3Cpath d='M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/assets/style.css">
+</head>
+<body>
+  <!-- Auth Gate -->
+  <div class="auth-screen hidden" id="authScreen">
+    <div class="card auth-card">
+      <div class="auth-header">
+        <div class="brand-row">
+          <div class="brand-icon">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+              <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+            </svg>
+          </div>
+          <div>
+            <h1 style="font-size:1.15rem">中继管理面板</h1>
+            <div class="brand-domain mono" id="authRelayDomain">Activity-Relay</div>
+          </div>
+        </div>
+      </div>
+
+      <div id="authDisabledBox" class="hidden">
+        <p style="font-size:0.9rem;color:var(--text-secondary)">
+          当前未配置管理员密码，管理面板处于禁用状态。请在 <code class="mono">config.yml</code> 或环境变量中配置 <code class="mono">ADMIN_PASSWORD</code> 后重启服务：
+        </p>
+        <pre class="code-block">ADMIN_PASSWORD: "your-strong-password"</pre>
+        <div style="display:flex;justify-content:flex-end">
+          <a class="btn" href="/">返回前台列表</a>
+        </div>
+      </div>
+
+      <form class="auth-form hidden" id="loginForm">
+        <label for="passwordInput" style="font-size:0.85rem;color:var(--text-secondary)">管理员密码</label>
+        <input class="input" id="passwordInput" type="password" placeholder="请输入 ADMIN_PASSWORD" required autocomplete="current-password">
+        <div id="loginError" class="error-line hidden"></div>
+        <div style="display:flex;gap:8px;justify-content:space-between;margin-top:4px">
+          <a class="btn btn-ghost" href="/">返回前台</a>
+          <button class="btn btn-primary" type="submit" id="loginSubmitBtn">登录管理面板</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Main Dashboard -->
+  <div class="container hidden" id="dashboardScreen">
+    <header class="topbar">
+      <div class="brand-row">
+        <div class="brand-icon" id="adminRelayIcon">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+          </svg>
+        </div>
+        <div>
+          <h1 class="brand-title">
+            <span id="adminRelayName">Activity-Relay</span>
+            <span class="badge badge-indigo">管理面板</span>
+          </h1>
+          <div class="brand-domain mono" id="adminRelayDomain">-</div>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <button class="btn btn-primary" id="checkAllBtn" type="button">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline>
+          </svg>
+          <span>检测连通性</span>
+        </button>
+        <button class="btn" id="adminRefreshBtn" type="button">刷新</button>
+        <a class="btn" href="/">前台列表</a>
+        <button class="btn btn-icon" id="adminThemeToggle" type="button" title="切换浅色/深色主题" aria-label="切换浅色或深色主题">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2"></path><path d="M12 20v2"></path>
+            <path d="m4.93 4.93 1.41 1.41"></path><path d="m17.66 17.66 1.41 1.41"></path>
+            <path d="M2 12h2"></path><path d="M20 12h2"></path>
+            <path d="m6.34 17.66-1.41 1.41"></path><path d="m19.07 4.93-1.41 1.41"></path>
+          </svg>
+        </button>
+        <button class="btn btn-ghost" id="logoutBtn" type="button">退出</button>
+      </div>
+    </header>
+
+    <section class="stats-grid cols-5" aria-label="管理概览">
+      <button class="stat-card is-active" type="button" data-admin-jump="joined" id="kpiJoined">
+        <span class="stat-label"><span class="dot dot-green"></span>正常在线</span>
+        <span class="stat-value tabular" id="valJoined">0</span>
+      </button>
+      <button class="stat-card" type="button" data-admin-jump="unreachable" id="kpiUnreachable">
+        <span class="stat-label"><span class="dot dot-amber"></span>已失联 / 失效</span>
+        <span class="stat-value tabular" id="valUnreachable">0</span>
+      </button>
+      <button class="stat-card" type="button" data-admin-jump="blocked" id="kpiBlocked">
+        <span class="stat-label"><span class="dot dot-red"></span>已拉黑禁止</span>
+        <span class="stat-value tabular" id="valBlocked">0</span>
+      </button>
+      <button class="stat-card" type="button" data-admin-jump="pending" id="kpiPending">
+        <span class="stat-label"><span class="dot dot-blue"></span>待审核请求</span>
+        <span class="stat-value tabular" id="valPending">0</span>
+      </button>
+      <button class="stat-card" type="button" data-admin-jump="settings" id="kpiLimited">
+        <span class="stat-label"><span class="dot dot-indigo"></span>限制转发</span>
+        <span class="stat-value tabular" id="valLimited">0</span>
+      </button>
+    </section>
+
+    <main class="card panel-card">
+      <div class="panel-header">
+        <div class="tabs" role="tablist">
+          <button class="tab-btn active" type="button" data-tab="joined">
+            <span>已加入中继</span>
+            <span class="tab-count count-green tabular" id="admTabJoined">0</span>
+          </button>
+          <button class="tab-btn" type="button" data-tab="unreachable">
+            <span>已失联联邦</span>
+            <span class="tab-count count-amber tabular" id="admTabUnreachable">0</span>
+          </button>
+          <button class="tab-btn" type="button" data-tab="blocked">
+            <span>已拉黑联邦</span>
+            <span class="tab-count count-red tabular" id="admTabBlocked">0</span>
+          </button>
+          <button class="tab-btn" type="button" data-tab="pending">
+            <span>待审核</span>
+            <span class="tab-count tabular" id="admTabPending">0</span>
+          </button>
+          <button class="tab-btn" type="button" data-tab="settings">
+            <span>中继设置</span>
+          </button>
+        </div>
+
+        <div class="search-wrap" id="adminSearchWrap">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="8"></circle>
+            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+          </svg>
+          <input class="input" id="adminSearchInput" type="search" placeholder="筛选域名、错误或原因..." autocomplete="off">
+        </div>
+      </div>
+
+      <div id="subToolbarContainer"></div>
+      <div class="list-body" id="adminContent"></div>
+    </main>
+
+    <footer class="footer">
+      <span id="adminFooterVersion">Activity-Relay</span>
+      <span id="adminFooterUpdated" class="tabular"></span>
+    </footer>
+  </div>
+
+  <!-- Reusable Modal -->
+  <div class="modal-backdrop" id="modalBackdrop" role="dialog" aria-modal="true">
+    <div class="modal-box">
+      <h3 id="modalTitle">确认操作</h3>
+      <p id="modalDesc" style="font-size:0.9rem;color:var(--text-secondary)"></p>
+      <div id="modalExtra"></div>
+      <div class="modal-actions">
+        <button class="btn" type="button" id="modalCancelBtn">取消</button>
+        <button class="btn btn-danger-solid" type="button" id="modalConfirmBtn">确认</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast-container" id="toastContainer"></div>
+  <script src="/assets/admin.js"></script>
+</body>
+</html>

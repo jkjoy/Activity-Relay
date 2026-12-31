@@ -1,0 +1,274 @@
+package models
+
+import (
+	"context"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/redis/go-redis/v9"
+)
+
+const (
+	HealthStatusUnknown     = "unknown"
+	HealthStatusOnline      = "online"
+	HealthStatusUnreachable = "unreachable"
+)
+
+// InstanceHealth stores connectivity and delivery failure tracking for a federated domain.
+type InstanceHealth struct {
+	Domain        string `json:"domain"`
+	Status        string `json:"status"`
+	FailCount     int    `json:"failCount"`
+	LastError     string `json:"lastError,omitempty"`
+	FirstFailedAt int64  `json:"firstFailedAt,omitempty"`
+	LastFailedAt  int64  `json:"lastFailedAt,omitempty"`
+	LastSuccessAt int64  `json:"lastSuccessAt,omitempty"`
+	LastCheckedAt int64  `json:"lastCheckedAt,omitempty"`
+}
+
+// BlockedDomainMeta stores metadata for a blacklisted federated domain.
+type BlockedDomainMeta struct {
+	Domain    string `json:"domain"`
+	Reason    string `json:"reason,omitempty"`
+	BlockedAt int64  `json:"blockedAt,omitempty"`
+}
+
+// PendingFollow represents a pending follow request awaiting manual approval.
+type PendingFollow struct {
+	Domain     string `json:"domain"`
+	ActorID    string `json:"actorId,omitempty"`
+	InboxURL   string `json:"inboxUrl,omitempty"`
+	ActivityID string `json:"activityId,omitempty"`
+	Object     string `json:"object,omitempty"`
+}
+
+const recordDeliveryFailureScript = `
+local fails = redis.call('HINCRBY', KEYS[1], 'fail_count', 1)
+redis.call('HSET', KEYS[1], 'last_error', ARGV[1], 'last_failed_at', ARGV[2], 'last_checked_at', ARGV[2])
+redis.call('HSETNX', KEYS[1], 'first_failed_at', ARGV[2])
+if fails >= tonumber(ARGV[3]) then
+  redis.call('HSET', KEYS[1], 'status', 'unreachable')
+end
+return fails
+`
+
+const recordProbeFailureScript = `
+local fails = redis.call('HINCRBY', KEYS[1], 'fail_count', 1)
+redis.call('HSET', KEYS[1], 'status', 'unreachable', 'last_error', ARGV[1], 'last_failed_at', ARGV[2], 'last_checked_at', ARGV[2])
+redis.call('HSETNX', KEYS[1], 'first_failed_at', ARGV[2])
+return fails
+`
+
+// NormalizeDomain trims whitespace, removes scheme/path, and lowercases a domain string.
+func NormalizeDomain(raw string) string {
+	d := strings.TrimSpace(strings.ToLower(raw))
+	d = strings.TrimPrefix(d, "https://")
+	d = strings.TrimPrefix(d, "http://")
+	if idx := strings.IndexByte(d, '/'); idx != -1 {
+		d = d[:idx]
+	}
+	d = strings.TrimSpace(d)
+	return d
+}
+
+// RecordDeliverySuccess marks a domain as online after a successful activity delivery.
+func RecordDeliverySuccess(redisClient *redis.Client, domain string) error {
+	if redisClient == nil || domain == "" {
+		return nil
+	}
+	now := strconv.FormatInt(time.Now().Unix(), 10)
+	key := "relay:health:" + domain
+	pipe := redisClient.Pipeline()
+	pipe.HSet(context.TODO(), key,
+		"status", HealthStatusOnline,
+		"fail_count", 0,
+		"last_error", "",
+		"last_success_at", now,
+		"last_checked_at", now,
+	)
+	pipe.HDel(context.TODO(), key, "first_failed_at")
+	_, err := pipe.Exec(context.TODO())
+	return err
+}
+
+// RecordDeliveryFailure increments the failure count for a domain and marks it unreachable
+// once consecutive failures reach threshold.
+func RecordDeliveryFailure(redisClient *redis.Client, domain string, errMsg string, threshold int) error {
+	if redisClient == nil || domain == "" {
+		return nil
+	}
+	if threshold < 1 {
+		threshold = 3
+	}
+	now := strconv.FormatInt(time.Now().Unix(), 10)
+	return redisClient.Eval(
+		context.TODO(),
+		recordDeliveryFailureScript,
+		[]string{"relay:health:" + domain},
+		truncateError(errMsg),
+		now,
+		threshold,
+	).Err()
+}
+
+// RecordHealthCheckResult records the result of an active connectivity check.
+// Active probe failures immediately mark the domain as unreachable.
+func RecordHealthCheckResult(redisClient *redis.Client, domain string, reachable bool, errMsg string) error {
+	if redisClient == nil || domain == "" {
+		return nil
+	}
+	if reachable {
+		return RecordDeliverySuccess(redisClient, domain)
+	}
+	now := strconv.FormatInt(time.Now().Unix(), 10)
+	return redisClient.Eval(
+		context.TODO(),
+		recordProbeFailureScript,
+		[]string{"relay:health:" + domain},
+		truncateError(errMsg),
+		now,
+	).Err()
+}
+
+// LoadInstanceHealthMap fetches health status records for the specified domains in one pipeline.
+func LoadInstanceHealthMap(redisClient *redis.Client, domains []string) (map[string]InstanceHealth, error) {
+	result := make(map[string]InstanceHealth, len(domains))
+	if redisClient == nil || len(domains) == 0 {
+		return result, nil
+	}
+
+	pipe := redisClient.Pipeline()
+	healthCmds := make([]*redis.SliceCmd, len(domains))
+	statCmds := make([]*redis.StringCmd, len(domains))
+	for i, domain := range domains {
+		healthCmds[i] = pipe.HMGet(context.TODO(), "relay:health:"+domain,
+			"status", "fail_count", "last_error", "first_failed_at", "last_failed_at", "last_success_at", "last_checked_at")
+		statCmds[i] = pipe.HGet(context.TODO(), "relay:statistics:"+domain, "last_error")
+	}
+	_, _ = pipe.Exec(context.TODO())
+
+	for i, domain := range domains {
+		values, _ := healthCmds[i].Result()
+		status := sliceStringValue(values, 0)
+		if status == "" {
+			status = HealthStatusUnknown
+		}
+		failCount, _ := strconv.Atoi(sliceStringValue(values, 1))
+		lastErr := sliceStringValue(values, 2)
+		if lastErr == "" {
+			if statErr, err := statCmds[i].Result(); err == nil && statErr != "" {
+				lastErr = statErr
+			}
+		}
+		firstFailedAt, _ := strconv.ParseInt(sliceStringValue(values, 3), 10, 64)
+		lastFailedAt, _ := strconv.ParseInt(sliceStringValue(values, 4), 10, 64)
+		lastSuccessAt, _ := strconv.ParseInt(sliceStringValue(values, 5), 10, 64)
+		lastCheckedAt, _ := strconv.ParseInt(sliceStringValue(values, 6), 10, 64)
+
+		result[domain] = InstanceHealth{
+			Domain:        domain,
+			Status:        status,
+			FailCount:     failCount,
+			LastError:     lastErr,
+			FirstFailedAt: firstFailedAt,
+			LastFailedAt:  lastFailedAt,
+			LastSuccessAt: lastSuccessAt,
+			LastCheckedAt: lastCheckedAt,
+		}
+	}
+
+	return result, nil
+}
+
+// SetBlockedDomainWithMeta blocks a domain and persists optional reason and timestamp.
+func (config *RelayState) SetBlockedDomainWithMeta(domain string, reason string) {
+	domain = NormalizeDomain(domain)
+	if domain == "" {
+		return
+	}
+	now := strconv.FormatInt(time.Now().Unix(), 10)
+	pipe := config.RedisClient.Pipeline()
+	pipe.HSet(context.TODO(), "relay:config:blockedDomain", domain, "1")
+	pipe.HSet(context.TODO(), "relay:block_meta:"+domain,
+		"reason", strings.TrimSpace(reason),
+		"blocked_at", now,
+	)
+	_, _ = pipe.Exec(context.TODO())
+	config.refresh()
+}
+
+// LoadBlockedDomainsWithMeta returns all blocked domains sorted alphabetically with metadata.
+func (config *RelayState) LoadBlockedDomainsWithMeta() ([]BlockedDomainMeta, error) {
+	domains := config.BlockedDomainsSnapshot()
+	sort.Strings(domains)
+	if len(domains) == 0 {
+		return []BlockedDomainMeta{}, nil
+	}
+
+	pipe := config.RedisClient.Pipeline()
+	cmds := make([]*redis.SliceCmd, len(domains))
+	for i, domain := range domains {
+		cmds[i] = pipe.HMGet(context.TODO(), "relay:block_meta:"+domain, "reason", "blocked_at")
+	}
+	if _, err := pipe.Exec(context.TODO()); err != nil && err != redis.Nil {
+		return nil, err
+	}
+
+	result := make([]BlockedDomainMeta, 0, len(domains))
+	for i, domain := range domains {
+		values, _ := cmds[i].Result()
+		blockedAt, _ := strconv.ParseInt(sliceStringValue(values, 1), 10, 64)
+		result = append(result, BlockedDomainMeta{
+			Domain:    domain,
+			Reason:    sliceStringValue(values, 0),
+			BlockedAt: blockedAt,
+		})
+	}
+	return result, nil
+}
+
+// ListPendingFollows returns all pending follow requests sorted by domain.
+func (config *RelayState) ListPendingFollows() ([]PendingFollow, error) {
+	keys, err := RedisScanKeys(config.RedisClient, "relay:pending:*")
+	if err != nil {
+		return nil, err
+	}
+	if len(keys) == 0 {
+		return []PendingFollow{}, nil
+	}
+
+	pipe := config.RedisClient.Pipeline()
+	cmds := make([]*redis.SliceCmd, len(keys))
+	for i, key := range keys {
+		cmds[i] = pipe.HMGet(context.TODO(), key, "actor", "inbox_url", "activity_id", "object")
+	}
+	if _, err := pipe.Exec(context.TODO()); err != nil && err != redis.Nil {
+		return nil, err
+	}
+
+	result := make([]PendingFollow, 0, len(keys))
+	for i, key := range keys {
+		values, _ := cmds[i].Result()
+		result = append(result, PendingFollow{
+			Domain:     strings.TrimPrefix(key, "relay:pending:"),
+			ActorID:    sliceStringValue(values, 0),
+			InboxURL:   sliceStringValue(values, 1),
+			ActivityID: sliceStringValue(values, 2),
+			Object:     sliceStringValue(values, 3),
+		})
+	}
+	sort.Slice(result, func(i, j int) bool {
+		return result[i].Domain < result[j].Domain
+	})
+	return result, nil
+}
+
+func truncateError(msg string) string {
+	msg = strings.TrimSpace(msg)
+	if len(msg) > 300 {
+		return msg[:300]
+	}
+	return msg
+}

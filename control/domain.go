@@ -23,7 +23,7 @@ func domainCmdInit() *cobra.Command {
 			return InitProxyE(listDomains, cmd, args)
 		},
 	}
-	domainList.Flags().StringP("type", "t", "subscriber", "domain type [subscriber,limited,blocked]")
+	domainList.Flags().StringP("type", "t", "subscriber", "domain type [subscriber,limited,blocked,unreachable]")
 	domain.AddCommand(domainList)
 
 	var domainSet = &cobra.Command{
@@ -61,6 +61,16 @@ func domainCmdInit() *cobra.Command {
 		},
 	}
 	domain.AddCommand(domainUnfollow)
+
+	var domainPrune = &cobra.Command{
+		Use:   "prune",
+		Short: "Delete all unreachable federated domains",
+		Long:  "Remove all subscribed/followed domains currently marked as unreachable.",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return InitProxyE(pruneUnreachableDomains, cmd, args)
+		},
+	}
+	domain.AddCommand(domainPrune)
 
 	return domain
 }
@@ -112,6 +122,16 @@ func listDomains(cmd *cobra.Command, _ []string) error {
 			count = count + 1
 			cmd.Println(domain)
 		}
+	case "unreachable":
+		cmd.Println(" - Unreachable domains:")
+		allDomains := collectAllJoinedDomains()
+		healthMap, _ := models.LoadInstanceHealthMap(RelayState.RedisClient, allDomains)
+		for _, domain := range allDomains {
+			if h, ok := healthMap[domain]; ok && h.Status == models.HealthStatusUnreachable {
+				count = count + 1
+				cmd.Println(fmt.Sprintf("[!] %s (fails=%d, error=%s)", domain, h.FailCount, h.LastError))
+			}
+		}
 	default:
 		cmd.Println(" - Subscriber list:")
 		subscribers := RelayState.SubscribersSnapshot()
@@ -145,6 +165,14 @@ func setDomainType(cmd *cobra.Command, args []string) error {
 	case "blocked":
 		for _, domain := range args {
 			RelayState.SetBlockedDomain(domain, true)
+			if sub := RelayState.SelectSubscriber(domain); sub != nil {
+				createUnfollowToSubscriberRequest(*sub)
+				RelayState.DelSubscriber(sub.Domain)
+			}
+			if fol := RelayState.SelectFollower(domain); fol != nil {
+				createUnfollowToFollowerRequest(*fol)
+				RelayState.DelFollower(fol.Domain)
+			}
 			cmd.Println("Set [" + domain + "] as blocked domain")
 		}
 	default:
@@ -200,5 +228,46 @@ func unfollowDomains(cmd *cobra.Command, args []string) error {
 			cmd.Println("Invalid domain provided: " + domain)
 		}
 	}
+	return nil
+}
+
+func collectAllJoinedDomains() []string {
+	seen := make(map[string]struct{})
+	var domains []string
+	for _, sub := range RelayState.SubscribersSnapshot() {
+		if _, ok := seen[sub.Domain]; !ok {
+			seen[sub.Domain] = struct{}{}
+			domains = append(domains, sub.Domain)
+		}
+	}
+	for _, fol := range RelayState.FollowersSnapshot() {
+		if _, ok := seen[fol.Domain]; !ok {
+			seen[fol.Domain] = struct{}{}
+			domains = append(domains, fol.Domain)
+		}
+	}
+	return domains
+}
+
+func pruneUnreachableDomains(cmd *cobra.Command, _ []string) error {
+	allDomains := collectAllJoinedDomains()
+	healthMap, err := models.LoadInstanceHealthMap(RelayState.RedisClient, allDomains)
+	if err != nil {
+		return err
+	}
+	pruned := 0
+	for _, domain := range allDomains {
+		if h, ok := healthMap[domain]; ok && h.Status == models.HealthStatusUnreachable {
+			if sub := RelayState.SelectSubscriber(domain); sub != nil {
+				RelayState.DelSubscriber(sub.Domain)
+			}
+			if fol := RelayState.SelectFollower(domain); fol != nil {
+				RelayState.DelFollower(fol.Domain)
+			}
+			cmd.Println("Pruned unreachable domain [" + domain + "]")
+			pruned++
+		}
+	}
+	cmd.Println(fmt.Sprintf("Pruned Total: %d", pruned))
 	return nil
 }

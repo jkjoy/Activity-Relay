@@ -9,3 +9,10 @@ JOB_CONCURRENCY: 50
 
 # RELAY_ICON: https://
 # RELAY_IMAGE: https://
+
+# Web Admin Panel password (leave empty to disable /admin)
+# ADMIN_PASSWORD: change-me-strong-password
+# Consecutive delivery failures before marking a domain unreachable (default: 3)
+# UNREACHABLE_THRESHOLD: 3
+# Periodic background health check interval, e.g. 30m, 1h, or 0 to disable (default: 30m)
+# HEALTH_CHECK_INTERVAL: 30m

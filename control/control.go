@@ -61,6 +61,9 @@ func initConfig(cmd *cobra.Command) error {
 		viper.BindEnv("RELAY_SUMMARY")
 		viper.BindEnv("RELAY_ICON")
 		viper.BindEnv("RELAY_IMAGE")
+		viper.BindEnv("ADMIN_PASSWORD")
+		viper.BindEnv("UNREACHABLE_THRESHOLD")
+		viper.BindEnv("HEALTH_CHECK_INTERVAL")
 	}
 
 	GlobalConfig, err = models.NewRelayConfig()

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"net/http"
 	"time"
 
@@ -38,6 +39,10 @@ func Entrypoint(g *models.RelayConfig, v string) error {
 	}
 
 	handlersRegister()
+
+	if GlobalConfig.HealthCheckInterval() > 0 {
+		StartPeriodicHealthChecker(context.Background(), GlobalConfig.HealthCheckInterval())
+	}
 
 	logrus.Info("Starting API Server at ", GlobalConfig.ServerBind())
 	err = http.ListenAndServe(GlobalConfig.ServerBind(), nil)
@@ -77,4 +82,26 @@ func handlersRegister() {
 	http.HandleFunc("/inbox", func(w http.ResponseWriter, r *http.Request) {
 		handleInbox(w, r, decodeActivity)
 	})
+
+	// Public & Admin APIs
+	http.HandleFunc("/api/public/status", handlePublicStatus)
+	http.HandleFunc("/api/admin/auth/status", handleAdminAuthStatus)
+	http.HandleFunc("/api/admin/login", handleAdminLogin)
+	http.HandleFunc("/api/admin/logout", handleAdminLogout)
+	http.HandleFunc("/api/admin/dashboard", requireAdminAuth(handleAdminDashboard))
+	http.HandleFunc("/api/admin/health/check", requireAdminAuth(handleAdminHealthCheck))
+	http.HandleFunc("/api/admin/domains/delete", requireAdminAuth(handleAdminDomainsDelete))
+	http.HandleFunc("/api/admin/domains/prune-unreachable", requireAdminAuth(handleAdminPruneUnreachable))
+	http.HandleFunc("/api/admin/domains/block", requireAdminAuth(handleAdminDomainBlock))
+	http.HandleFunc("/api/admin/domains/unblock", requireAdminAuth(handleAdminDomainUnblock))
+	http.HandleFunc("/api/admin/domains/limit", requireAdminAuth(handleAdminDomainLimit))
+	http.HandleFunc("/api/admin/pending/accept", requireAdminAuth(handleAdminPendingAccept))
+	http.HandleFunc("/api/admin/pending/reject", requireAdminAuth(handleAdminPendingReject))
+	http.HandleFunc("/api/admin/config", requireAdminAuth(handleAdminConfigUpdate))
+
+	// Embedded Web Frontend & Admin Panel
+	http.HandleFunc("/admin", handleAdminPage)
+	http.HandleFunc("/admin/", handleAdminPage)
+	http.Handle("/assets/", handleWebAssets())
+	http.HandleFunc("/", handlePublicPage)
 }
