@@ -62,6 +62,11 @@ func initConfig(cmd *cobra.Command) error {
 		viper.BindEnv("RELAY_ICON")
 		viper.BindEnv("RELAY_IMAGE")
 		viper.BindEnv("ADMIN_PASSWORD")
+		viper.BindEnv("ADMIN_PATH")
+		viper.BindEnv("ADMIN_ALLOWED_CIDRS")
+		viper.BindEnv("ADMIN_TRUST_PROXY")
+		viper.BindEnv("ADMIN_MAX_ATTEMPTS")
+		viper.BindEnv("ADMIN_BAN_DURATION")
 		viper.BindEnv("UNREACHABLE_THRESHOLD")
 		viper.BindEnv("HEALTH_CHECK_INTERVAL")
 	}

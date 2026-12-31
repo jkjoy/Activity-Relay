@@ -57,6 +57,11 @@ JOB_CONCURRENCY: 50
 # RELAY_IMAGE: https://
 # OUTBOUND_BLOCKED_CIDRS: 203.0.113.10/32,198.51.100.0/24
 # ADMIN_PASSWORD: change-me-strong-password
+# ADMIN_PATH: /secret-panel-9x7k
+# ADMIN_ALLOWED_CIDRS: 127.0.0.1/32,10.0.0.0/8
+# ADMIN_TRUST_PROXY: false
+# ADMIN_MAX_ATTEMPTS: 5
+# ADMIN_BAN_DURATION: 30m
 # UNREACHABLE_THRESHOLD: 3
 # HEALTH_CHECK_INTERVAL: 30m
 ```
@@ -75,18 +80,23 @@ JOB_CONCURRENCY: 50
  - RELAY_ICON
  - RELAY_IMAGE
  - OUTBOUND_BLOCKED_CIDRS (optional; comma-separated CIDRs; configurable via YAML or environment variable)
- - ADMIN_PASSWORD (optional; enables the web management panel at `/admin` when set)
+ - ADMIN_PASSWORD (optional; enables the hidden web management panel when set)
+ - ADMIN_PATH (optional; custom secret URL prefix such as `/secret-panel-9x7k`; if unset, a deterministic unguessable `/manage-<16-hex>` path is derived and logged on startup; `/admin` returns 404)
+ - ADMIN_ALLOWED_CIDRS (optional; comma-separated IPs/CIDRs allowed to access the admin panel; all other IPs receive `404`)
+ - ADMIN_TRUST_PROXY (optional; set `true` only behind a trusted reverse proxy so `CF-Connecting-IP`/`X-Real-IP`/`X-Forwarded-For` are honored; default `false` uses `RemoteAddr` to prevent IP spoofing)
+ - ADMIN_MAX_ATTEMPTS (optional; consecutive failed login or Bearer auth attempts before banning the IP, default `5`)
+ - ADMIN_BAN_DURATION (optional; base lockout duration for brute-force IP bans, escalates on repeat strikes, default `30m`)
  - UNREACHABLE_THRESHOLD (optional; consecutive delivery failures before marking an instance unreachable, default `3`)
  - HEALTH_CHECK_INTERVAL (optional; periodic connectivity probe interval such as `30m` or `0` to disable, default `30m`)
 
-## Web Frontend & Admin Panel
+## Web Frontend & Hidden Admin Panel
 
-- **Public Federation List (`/`)**: Displays relay subscription addresses and searchable lists of joined (online) instances, unreachable instances, and blacklisted instances. Public JSON API is available at `GET /api/public/status`.
-- **Management Panel (`/admin`)**: Password-protected via `ADMIN_PASSWORD` (cookie session or `Authorization: Bearer <ADMIN_PASSWORD>`). Supports:
-  - Active connectivity probing (single instance or full scan)
-  - Deleting individual or selected invalid/unreachable instances, plus one-click pruning of all unreachable instances
-  - Blocking/banning undesirable federated domains with reason (automatically removes active subscriptions/followers and blocks future follow & relay activities) and unblocking
-  - Toggling limited domains, approving/rejecting pending follow requests, and updating `person-only` / `manually-accept` settings
+- **Public Federation List (`/`)**: Displays relay subscription addresses and searchable lists of joined (online) instances, unreachable instances, and blacklisted instances. Contains **no link** to the admin panel. Public JSON API is available at `GET /api/public/status`.
+- **Hidden Management Panel (`<ADMIN_PATH>`)**:
+  - Completely hidden from `/` and `/assets/`; probing `/admin` or `/api/admin/*` returns `404`.
+  - Protected by `ADMIN_PASSWORD` (HttpOnly `SameSite=Strict` cookie scoped strictly to `<ADMIN_PATH>`, or `Authorization: Bearer <ADMIN_PASSWORD>`), optional IP allowlist (`ADMIN_ALLOWED_CIDRS`), `Referrer-Policy: no-referrer`, and `X-Robots-Tag: noindex, nofollow`.
+  - **Brute-force protection**: Redis-backed progressive per-IP lockout (default 5 failures → 30m → 2h → 24h), global distributed brute-force circuit breaker, and 500ms failure delay on both login and Bearer token failures.
+  - Supports active connectivity probing, deleting individual/selected unreachable instances, one-click pruning of all unreachable instances, blocking/unblocking bad federated domains with reason (auto-unfollowing & blocking relay traffic), toggling limited domains, approving/rejecting pending follow requests, and updating `person-only` / `manually-accept` settings.
 
 ## How to Use Relay (for Relay Customers)
 

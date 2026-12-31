@@ -6,29 +6,50 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/spf13/viper"
 	"github.com/yukimochi/Activity-Relay/models"
 )
 
-func setTestAdminPassword(t *testing.T, password string) {
+func setTestAdminConfig(t *testing.T, overrides map[string]interface{}) {
 	t.Helper()
-	orig := viper.GetString("ADMIN_PASSWORD")
-	viper.Set("ADMIN_PASSWORD", password)
+	keys := []string{
+		"ADMIN_PASSWORD",
+		"ADMIN_PATH",
+		"ADMIN_ALLOWED_CIDRS",
+		"ADMIN_TRUST_PROXY",
+		"ADMIN_MAX_ATTEMPTS",
+		"ADMIN_BAN_DURATION",
+	}
+	orig := make(map[string]interface{}, len(keys))
+	for _, k := range keys {
+		orig[k] = viper.Get(k)
+		viper.Set(k, nil)
+	}
+	for k, v := range overrides {
+		viper.Set(k, v)
+	}
+
 	cfg, err := models.NewRelayConfig()
 	if err != nil {
 		t.Fatalf("failed to reload test config: %v", err)
 	}
 	prevCfg := GlobalConfig
+	prevDelay := adminFailDelay
 	GlobalConfig = cfg
+	adminFailDelay = 0
 	t.Cleanup(func() {
-		viper.Set("ADMIN_PASSWORD", orig)
+		for k, v := range orig {
+			viper.Set(k, v)
+		}
 		GlobalConfig = prevCfg
+		adminFailDelay = prevDelay
 	})
 }
 
-func TestPublicStatusAndFrontendPages(t *testing.T) {
+func TestPublicStatusAndHiddenFrontendEntry(t *testing.T) {
 	RelayState.RedisClient.FlushAll(context.TODO()).Result()
 	RelayState.Load()
 
@@ -73,17 +94,157 @@ func TestPublicStatusAndFrontendPages(t *testing.T) {
 		t.Fatalf("unexpected blocked list: %+v", resp.Blocked)
 	}
 
-	// Verify embedded HTML pages
+	// Verify public HTML page contains federation lists and NO admin entry link
 	pageRec := httptest.NewRecorder()
-	handlePublicPage(pageRec, httptest.NewRequest(http.MethodGet, "/", nil))
+	handleRootRouter(pageRec, httptest.NewRequest(http.MethodGet, "/", nil))
 	if pageRec.Code != http.StatusOK || !bytes.Contains(pageRec.Body.Bytes(), []byte("已加入中继")) {
 		t.Fatalf("unexpected public page response: code=%d", pageRec.Code)
 	}
+	if bytes.Contains(pageRec.Body.Bytes(), []byte("/admin")) || bytes.Contains(pageRec.Body.Bytes(), []byte("管理面板")) {
+		t.Fatal("public page must not expose /admin link or admin entry text")
+	}
 
-	adminRec := httptest.NewRecorder()
-	handleAdminPage(adminRec, httptest.NewRequest(http.MethodGet, "/admin", nil))
-	if adminRec.Code != http.StatusOK || !bytes.Contains(adminRec.Body.Bytes(), []byte("中继管理面板")) {
-		t.Fatalf("unexpected admin page response: code=%d", adminRec.Code)
+	// Verify /assets/ blocks admin.js and admin.html while serving style.css and app.js
+	assetsHandler := handleWebAssets()
+	for _, hidden := range []string{"/assets/admin.js", "/assets/admin.html", "/assets/index.html"} {
+		r := httptest.NewRecorder()
+		assetsHandler.ServeHTTP(r, httptest.NewRequest(http.MethodGet, hidden, nil))
+		if r.Code != http.StatusNotFound {
+			t.Fatalf("expected 404 for %s, got %d", hidden, r.Code)
+		}
+	}
+	for _, pub := range []string{"/assets/style.css", "/assets/app.js"} {
+		r := httptest.NewRecorder()
+		assetsHandler.ServeHTTP(r, httptest.NewRequest(http.MethodGet, pub, nil))
+		if r.Code != http.StatusOK {
+			t.Fatalf("expected 200 for %s, got %d", pub, r.Code)
+		}
+	}
+}
+
+func TestHiddenAdminPathAndIPAllowlist(t *testing.T) {
+	RelayState.RedisClient.FlushAll(context.TODO()).Result()
+	RelayState.Load()
+
+	// 1. Disabled when ADMIN_PASSWORD is empty -> /admin and derived paths return 404
+	setTestAdminConfig(t, map[string]interface{}{"ADMIN_PASSWORD": ""})
+	rec := httptest.NewRecorder()
+	handleRootRouter(rec, httptest.NewRequest(http.MethodGet, "/admin", nil))
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 when admin disabled, got %d", rec.Code)
+	}
+
+	// 2. Auto-derived stealth path when ADMIN_PATH is omitted -> /admin returns 404
+	setTestAdminConfig(t, map[string]interface{}{
+		"ADMIN_PASSWORD": "s3cr3t-pass",
+	})
+	autoPath := GlobalConfig.AdminPath()
+	if !strings.HasPrefix(autoPath, "/manage-") || len(autoPath) != len("/manage-")+16 {
+		t.Fatalf("expected deterministic hidden /manage-<16hex> path, got %q", autoPath)
+	}
+
+	decoyRec := httptest.NewRecorder()
+	handleRootRouter(decoyRec, httptest.NewRequest(http.MethodGet, "/admin", nil))
+	if decoyRec.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 on decoy /admin, got %d", decoyRec.Code)
+	}
+
+	decoyAPIRec := httptest.NewRecorder()
+	handleRootRouter(decoyAPIRec, httptest.NewRequest(http.MethodPost, "/api/admin/login", bytes.NewBufferString(`{"password":"s3cr3t-pass"}`)))
+	if decoyAPIRec.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 on decoy /api/admin/login, got %d", decoyAPIRec.Code)
+	}
+
+	// 3. Custom ADMIN_PATH + IP allowlist
+	setTestAdminConfig(t, map[string]interface{}{
+		"ADMIN_PASSWORD":      "s3cr3t-pass",
+		"ADMIN_PATH":          "/ops-hidden-9x",
+		"ADMIN_ALLOWED_CIDRS": "10.0.0.0/8,192.0.2.5",
+	})
+
+	blockedIPReq := httptest.NewRequest(http.MethodGet, "/ops-hidden-9x", nil)
+	blockedIPReq.RemoteAddr = "198.51.100.22:54321"
+	blockedIPRec := httptest.NewRecorder()
+	handleRootRouter(blockedIPRec, blockedIPReq)
+	if blockedIPRec.Code != http.StatusNotFound {
+		t.Fatalf("expected stealth 404 for non-whitelisted IP, got %d", blockedIPRec.Code)
+	}
+
+	allowedIPReq := httptest.NewRequest(http.MethodGet, "/ops-hidden-9x", nil)
+	allowedIPReq.RemoteAddr = "192.0.2.5:12345"
+	allowedIPRec := httptest.NewRecorder()
+	handleRootRouter(allowedIPRec, allowedIPReq)
+	if allowedIPRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for whitelisted IP, got %d", allowedIPRec.Code)
+	}
+	if allowedIPRec.Header().Get("Referrer-Policy") != "no-referrer" {
+		t.Fatalf("expected Referrer-Policy: no-referrer, got %q", allowedIPRec.Header().Get("Referrer-Policy"))
+	}
+	if !strings.Contains(allowedIPRec.Header().Get("X-Robots-Tag"), "noindex") {
+		t.Fatalf("expected X-Robots-Tag noindex, got %q", allowedIPRec.Header().Get("X-Robots-Tag"))
+	}
+
+	scriptReq := httptest.NewRequest(http.MethodGet, "/ops-hidden-9x/admin.js", nil)
+	scriptReq.RemoteAddr = "10.1.2.3:9999"
+	scriptRec := httptest.NewRecorder()
+	handleRootRouter(scriptRec, scriptReq)
+	if scriptRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for hidden admin.js, got %d", scriptRec.Code)
+	}
+}
+
+func TestAdminBruteForceBlockingAndAntiSpoofing(t *testing.T) {
+	RelayState.RedisClient.FlushAll(context.TODO()).Result()
+	RelayState.Load()
+
+	setTestAdminConfig(t, map[string]interface{}{
+		"ADMIN_PASSWORD":     "correct-horse-battery",
+		"ADMIN_PATH":         "/hidden-vault",
+		"ADMIN_MAX_ATTEMPTS": 3,
+		"ADMIN_BAN_DURATION": "10m",
+		"ADMIN_TRUST_PROXY":  false,
+	})
+
+	// Send 3 wrong login attempts with spoofed X-Forwarded-For headers; all must count against RemoteAddr!
+	for i := 1; i <= 3; i++ {
+		req := httptest.NewRequest(http.MethodPost, "/hidden-vault/api/login", bytes.NewBufferString(`{"password":"wrong"}`))
+		req.RemoteAddr = "203.0.113.10:40000"
+		req.Header.Set("X-Forwarded-For", "1.1.1."+string(rune('0'+i)))
+		rec := httptest.NewRecorder()
+		handleRootRouter(rec, req)
+		if i < 3 && rec.Code != http.StatusUnauthorized {
+			t.Fatalf("attempt %d: expected 401, got %d", i, rec.Code)
+		}
+		if i == 3 && rec.Code != http.StatusTooManyRequests {
+			t.Fatalf("attempt 3: expected 429 ban, got %d: %s", rec.Code, rec.Body.String())
+		}
+	}
+
+	// Even the CORRECT password from the banned IP must now be rejected with 429!
+	goodReq := httptest.NewRequest(http.MethodPost, "/hidden-vault/api/login", bytes.NewBufferString(`{"password":"correct-horse-battery"}`))
+	goodReq.RemoteAddr = "203.0.113.10:40001"
+	goodRec := httptest.NewRecorder()
+	handleRootRouter(goodRec, goodReq)
+	if goodRec.Code != http.StatusTooManyRequests {
+		t.Fatalf("expected banned IP to receive 429 even with correct password, got %d", goodRec.Code)
+	}
+	if goodRec.Header().Get("Retry-After") == "" {
+		t.Fatal("expected Retry-After header on 429 response")
+	}
+
+	// Invalid Bearer token brute-force from another IP must also trigger 429!
+	for i := 1; i <= 3; i++ {
+		req := httptest.NewRequest(http.MethodGet, "/hidden-vault/api/dashboard", nil)
+		req.RemoteAddr = "203.0.113.99:50000"
+		req.Header.Set("Authorization", "Bearer wrong-token")
+		rec := httptest.NewRecorder()
+		handleRootRouter(rec, req)
+		if i < 3 && rec.Code != http.StatusUnauthorized {
+			t.Fatalf("bearer attempt %d: expected 401, got %d", i, rec.Code)
+		}
+		if i == 3 && rec.Code != http.StatusTooManyRequests {
+			t.Fatalf("bearer attempt 3: expected 429 ban, got %d", rec.Code)
+		}
 	}
 }
 
@@ -91,26 +252,25 @@ func TestAdminAuthAndManagementFlow(t *testing.T) {
 	RelayState.RedisClient.FlushAll(context.TODO()).Result()
 	RelayState.Load()
 
-	// 1. Disabled when ADMIN_PASSWORD is empty
-	setTestAdminPassword(t, "")
-	rec := httptest.NewRecorder()
-	requireAdminAuth(handleAdminDashboard)(rec, httptest.NewRequest(http.MethodGet, "/api/admin/dashboard", nil))
-	if rec.Code != http.StatusServiceUnavailable {
-		t.Fatalf("expected 503 when admin password unset, got %d", rec.Code)
-	}
+	setTestAdminConfig(t, map[string]interface{}{
+		"ADMIN_PASSWORD": "s3cr3t-pass",
+		"ADMIN_PATH":     "/secret-ops",
+	})
 
-	// 2. Enable admin password & login via cookie
-	setTestAdminPassword(t, "s3cr3t-pass")
-
+	// 1. Unauthenticated dashboard request -> 401
+	unauthReq := httptest.NewRequest(http.MethodGet, "/secret-ops/api/dashboard", nil)
+	unauthReq.RemoteAddr = "127.0.0.1:12345"
 	unauthRec := httptest.NewRecorder()
-	requireAdminAuth(handleAdminDashboard)(unauthRec, httptest.NewRequest(http.MethodGet, "/api/admin/dashboard", nil))
+	handleRootRouter(unauthRec, unauthReq)
 	if unauthRec.Code != http.StatusUnauthorized {
 		t.Fatalf("expected 401 when unauthenticated, got %d", unauthRec.Code)
 	}
 
-	loginReq := httptest.NewRequest(http.MethodPost, "/api/admin/login", bytes.NewBufferString(`{"password":"s3cr3t-pass"}`))
+	// 2. Login via hidden path & verify cookie is scoped to ADMIN_PATH
+	loginReq := httptest.NewRequest(http.MethodPost, "/secret-ops/api/login", bytes.NewBufferString(`{"password":"s3cr3t-pass"}`))
+	loginReq.RemoteAddr = "127.0.0.1:12345"
 	loginRec := httptest.NewRecorder()
-	handleAdminLogin(loginRec, loginReq)
+	handleRootRouter(loginRec, loginReq)
 	if loginRec.Code != http.StatusOK {
 		t.Fatalf("expected 200 on login, got %d: %s", loginRec.Code, loginRec.Body.String())
 	}
@@ -119,6 +279,9 @@ func TestAdminAuthAndManagementFlow(t *testing.T) {
 		t.Fatal("expected session cookie after login")
 	}
 	sessionCookie := cookies[0]
+	if sessionCookie.Path != "/secret-ops" {
+		t.Fatalf("expected cookie path '/secret-ops', got %q", sessionCookie.Path)
+	}
 
 	// 3. Seed joined, unreachable, and bad instances
 	RelayState.AddSubscriber(models.Subscriber{
@@ -141,10 +304,11 @@ func TestAdminAuthAndManagementFlow(t *testing.T) {
 	_ = models.RecordHealthCheckResult(RelayState.RedisClient, "dead2.example.com", false, "HTTP 503")
 
 	// 4. Block bad.example.com -> should block AND remove from subscribers
-	blockReq := httptest.NewRequest(http.MethodPost, "/api/admin/domains/block", bytes.NewBufferString(`{"domain":"bad.example.com","reason":"违规内容","sendReject":false}`))
+	blockReq := httptest.NewRequest(http.MethodPost, "/secret-ops/api/domains/block", bytes.NewBufferString(`{"domain":"bad.example.com","reason":"违规内容","sendReject":false}`))
+	blockReq.RemoteAddr = "127.0.0.1:12345"
 	blockReq.AddCookie(sessionCookie)
 	blockRec := httptest.NewRecorder()
-	requireAdminAuth(handleAdminDomainBlock)(blockRec, blockReq)
+	handleRootRouter(blockRec, blockReq)
 	if blockRec.Code != http.StatusOK {
 		t.Fatalf("expected 200 blocking domain, got %d: %s", blockRec.Code, blockRec.Body.String())
 	}
@@ -156,10 +320,11 @@ func TestAdminAuthAndManagementFlow(t *testing.T) {
 	}
 
 	// 5. Prune unreachable domains -> should remove dead1 & dead2, keep good
-	pruneReq := httptest.NewRequest(http.MethodPost, "/api/admin/domains/prune-unreachable", bytes.NewBufferString(`{"sendReject":false}`))
+	pruneReq := httptest.NewRequest(http.MethodPost, "/secret-ops/api/domains/prune-unreachable", bytes.NewBufferString(`{"sendReject":false}`))
+	pruneReq.RemoteAddr = "127.0.0.1:12345"
 	pruneReq.AddCookie(sessionCookie)
 	pruneRec := httptest.NewRecorder()
-	requireAdminAuth(handleAdminPruneUnreachable)(pruneRec, pruneReq)
+	handleRootRouter(pruneRec, pruneReq)
 	if pruneRec.Code != http.StatusOK {
 		t.Fatalf("expected 200 pruning unreachable, got %d: %s", pruneRec.Code, pruneRec.Body.String())
 	}
@@ -171,10 +336,11 @@ func TestAdminAuthAndManagementFlow(t *testing.T) {
 	}
 
 	// 6. Unblock bad.example.com using Bearer token
-	unblockReq := httptest.NewRequest(http.MethodPost, "/api/admin/domains/unblock", bytes.NewBufferString(`{"domain":"bad.example.com"}`))
+	unblockReq := httptest.NewRequest(http.MethodPost, "/secret-ops/api/domains/unblock", bytes.NewBufferString(`{"domain":"bad.example.com"}`))
+	unblockReq.RemoteAddr = "127.0.0.1:12345"
 	unblockReq.Header.Set("Authorization", "Bearer s3cr3t-pass")
 	unblockRec := httptest.NewRecorder()
-	requireAdminAuth(handleAdminDomainUnblock)(unblockRec, unblockReq)
+	handleRootRouter(unblockRec, unblockReq)
 	if unblockRec.Code != http.StatusOK {
 		t.Fatalf("expected 200 unblocking domain, got %d", unblockRec.Code)
 	}

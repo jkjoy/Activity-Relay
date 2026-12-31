@@ -10,8 +10,19 @@ JOB_CONCURRENCY: 50
 # RELAY_ICON: https://
 # RELAY_IMAGE: https://
 
-# Web Admin Panel password (leave empty to disable /admin)
+# Web Admin Panel (hidden by default; leave ADMIN_PASSWORD empty to disable completely)
 # ADMIN_PASSWORD: change-me-strong-password
+# Custom secret URL path for the admin panel. If left empty, a deterministic unguessable
+# path (/manage-<16-hex>) is derived and printed in server startup logs. /admin always returns 404.
+# ADMIN_PATH: /secret-panel-9x7k
+# Optional comma-separated IP/CIDR allowlist for the admin panel (non-matching IPs get 404)
+# ADMIN_ALLOWED_CIDRS: 127.0.0.1/32,10.0.0.0/8
+# Set true ONLY when behind a trusted reverse proxy (Nginx/Caddy/Cloudflare)
+# ADMIN_TRUST_PROXY: false
+# Consecutive failed login/Bearer attempts before banning the IP (default: 5)
+# ADMIN_MAX_ATTEMPTS: 5
+# Base IP ban duration on brute-force detection; escalates on repeat strikes (default: 30m)
+# ADMIN_BAN_DURATION: 30m
 # Consecutive delivery failures before marking a domain unreachable (default: 3)
 # UNREACHABLE_THRESHOLD: 3
 # Periodic background health check interval, e.g. 30m, 1h, or 0 to disable (default: 30m)

@@ -1,4 +1,7 @@
 (function () {
+  const adminBase = window.location.pathname.replace(/\/+$/, '');
+  const apiBase = adminBase + '/api';
+
   const state = {
     data: null,
     activeTab: 'joined',
@@ -62,15 +65,18 @@
     setTimeout(() => el.remove(), 3200);
   }
 
-  async function apiRequest(url, options = {}) {
+  async function apiRequest(path, options = {}) {
+    const url = path.startsWith('/api/admin')
+      ? apiBase + path.slice('/api/admin'.length)
+      : path;
     const res = await fetch(url, {
       credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
       ...options,
     });
     const body = await res.json().catch(() => ({}));
-    if (res.status === 401) {
-      showAuthView(true);
+    if (res.status === 401 || res.status === 429) {
+      showAuthView(true, state.data && state.data.relay, body.banned ? body.error : '');
       throw new Error(body.error || '请重新登录');
     }
     if (!res.ok) {
@@ -79,7 +85,7 @@
     return body;
   }
 
-  function showAuthView(enabled, relayInfo) {
+  function showAuthView(enabled, relayInfo, banMessage = '') {
     document.getElementById('dashboardScreen').classList.add('hidden');
     document.getElementById('authScreen').classList.remove('hidden');
     if (relayInfo && relayInfo.domain) {
@@ -87,8 +93,20 @@
     }
     document.getElementById('authDisabledBox').classList.toggle('hidden', enabled);
     document.getElementById('loginForm').classList.toggle('hidden', !enabled);
-    if (enabled) {
-      setTimeout(() => document.getElementById('passwordInput').focus(), 50);
+    const errEl = document.getElementById('loginError');
+    const submitBtn = document.getElementById('loginSubmitBtn');
+    const pwdInput = document.getElementById('passwordInput');
+    if (banMessage) {
+      errEl.textContent = banMessage;
+      errEl.classList.remove('hidden');
+      submitBtn.disabled = true;
+      pwdInput.disabled = true;
+    } else {
+      submitBtn.disabled = false;
+      pwdInput.disabled = false;
+      if (enabled) {
+        setTimeout(() => pwdInput.focus(), 50);
+      }
     }
   }
 
@@ -661,10 +679,18 @@
   async function bootstrap() {
     initTheme();
     try {
-      const res = await fetch('/api/admin/auth/status', { credentials: 'same-origin' });
+      const res = await fetch(apiBase + '/auth/status', { credentials: 'same-origin' });
       const status = await res.json();
       if (!status.enabled) {
         showAuthView(false, status.relay);
+        return;
+      }
+      if (status.banned) {
+        const secs = status.retryAfter || 60;
+        const msg = status.globalBan
+          ? `检测到高频异常登录尝试，管理入口已临时锁定，请 ${secs} 秒后再试`
+          : `失败次数过多，该 IP 已被临时封禁，请 ${secs} 秒后再试`;
+        showAuthView(true, status.relay, msg);
         return;
       }
       if (!status.authenticated) {
@@ -711,7 +737,7 @@
   });
 
   document.getElementById('logoutBtn').addEventListener('click', async () => {
-    await fetch('/api/admin/logout', { method: 'POST', credentials: 'same-origin' });
+    await fetch(apiBase + '/logout', { method: 'POST', credentials: 'same-origin' });
     showAuthView(true, state.data && state.data.relay);
     document.getElementById('passwordInput').value = '';
     showToast('已退出登录');
@@ -724,7 +750,7 @@
     errEl.classList.add('hidden');
     submitBtn.disabled = true;
     try {
-      const res = await fetch('/api/admin/login', {
+      const res = await fetch(apiBase + '/login', {
         method: 'POST',
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
@@ -734,6 +760,11 @@
       if (!res.ok) {
         errEl.textContent = body.error || '登录失败';
         errEl.classList.remove('hidden');
+        if (res.status === 429) {
+          document.getElementById('passwordInput').disabled = true;
+          return;
+        }
+        submitBtn.disabled = false;
         return;
       }
       document.getElementById('passwordInput').value = '';
@@ -743,8 +774,11 @@
     } catch (err) {
       errEl.textContent = err.message;
       errEl.classList.remove('hidden');
-    } finally {
       submitBtn.disabled = false;
+    } finally {
+      if (!document.getElementById('passwordInput').disabled) {
+        submitBtn.disabled = false;
+      }
     }
   });
 

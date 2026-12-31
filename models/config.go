@@ -3,12 +3,15 @@ package models
 import (
 	"context"
 	"crypto/rsa"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/netip"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/redis/go-redis/v9"
@@ -33,6 +36,11 @@ type RelayConfig struct {
 	outboundBlockedCIDRs []netip.Prefix
 	outboundTransport    *http.Transport
 	adminPassword        string
+	adminPath            string
+	adminAllowedCIDRs    []netip.Prefix
+	adminTrustProxy      bool
+	adminMaxAttempts     int
+	adminBanDuration     time.Duration
 	unreachableThreshold int
 	healthCheckInterval  time.Duration
 }
@@ -43,6 +51,21 @@ func NewRelayConfig() (*RelayConfig, error) {
 		return nil, err
 	}
 	if err := viper.BindEnv("ADMIN_PASSWORD"); err != nil {
+		return nil, err
+	}
+	if err := viper.BindEnv("ADMIN_PATH"); err != nil {
+		return nil, err
+	}
+	if err := viper.BindEnv("ADMIN_ALLOWED_CIDRS"); err != nil {
+		return nil, err
+	}
+	if err := viper.BindEnv("ADMIN_TRUST_PROXY"); err != nil {
+		return nil, err
+	}
+	if err := viper.BindEnv("ADMIN_MAX_ATTEMPTS"); err != nil {
+		return nil, err
+	}
+	if err := viper.BindEnv("ADMIN_BAN_DURATION"); err != nil {
 		return nil, err
 	}
 	if err := viper.BindEnv("UNREACHABLE_THRESHOLD"); err != nil {
@@ -69,6 +92,11 @@ func NewRelayConfig() (*RelayConfig, error) {
 	}
 
 	outboundBlockedCIDRs, err := parseOutboundBlockedCIDRs(viper.GetString("OUTBOUND_BLOCKED_CIDRS"))
+	if err != nil {
+		return nil, err
+	}
+
+	adminAllowedCIDRs, err := parseAdminAllowedCIDRs(viper.GetString("ADMIN_ALLOWED_CIDRS"))
 	if err != nil {
 		return nil, err
 	}
@@ -112,6 +140,26 @@ func NewRelayConfig() (*RelayConfig, error) {
 		}
 	}
 
+	adminPassword := viper.GetString("ADMIN_PASSWORD")
+	adminPath, err := resolveAdminPath(viper.GetString("ADMIN_PATH"), domain.Host, adminPassword)
+	if err != nil {
+		return nil, err
+	}
+
+	adminMaxAttempts := viper.GetInt("ADMIN_MAX_ATTEMPTS")
+	if adminMaxAttempts < 1 {
+		adminMaxAttempts = 5
+	}
+
+	adminBanDuration := 30 * time.Minute
+	if rawBan := strings.TrimSpace(viper.GetString("ADMIN_BAN_DURATION")); rawBan != "" {
+		if parsed, err := time.ParseDuration(rawBan); err == nil && parsed > 0 {
+			adminBanDuration = parsed
+		} else {
+			logrus.Warn("ADMIN_BAN_DURATION: INVALID VALUE, USING DEFAULT 30m.")
+		}
+	}
+
 	relayConfig := &RelayConfig{
 		actorKey:             privateKey,
 		domain:               domain,
@@ -124,7 +172,12 @@ func NewRelayConfig() (*RelayConfig, error) {
 		serviceImageURL:      imageURL,
 		jobConcurrency:       jobConcurrency,
 		outboundBlockedCIDRs: outboundBlockedCIDRs,
-		adminPassword:        viper.GetString("ADMIN_PASSWORD"),
+		adminPassword:        adminPassword,
+		adminPath:            adminPath,
+		adminAllowedCIDRs:    adminAllowedCIDRs,
+		adminTrustProxy:      viper.GetBool("ADMIN_TRUST_PROXY"),
+		adminMaxAttempts:     adminMaxAttempts,
+		adminBanDuration:     adminBanDuration,
 		unreachableThreshold: unreachableThreshold,
 		healthCheckInterval:  healthCheckInterval,
 	}
@@ -174,6 +227,95 @@ func (relayConfig *RelayConfig) AdminPassword() string {
 	return relayConfig.adminPassword
 }
 
+// AdminPath returns the hidden URL prefix for the web admin panel, or empty when disabled.
+func (relayConfig *RelayConfig) AdminPath() string {
+	return relayConfig.adminPath
+}
+
+// AdminAllowedCIDRs returns the optional IP/CIDR allowlist for accessing the admin panel.
+func (relayConfig *RelayConfig) AdminAllowedCIDRs() []netip.Prefix {
+	return relayConfig.adminAllowedCIDRs
+}
+
+// AdminTrustProxy reports whether proxy headers (X-Real-IP / X-Forwarded-For / CF-Connecting-IP) should be trusted.
+func (relayConfig *RelayConfig) AdminTrustProxy() bool {
+	return relayConfig.adminTrustProxy
+}
+
+// AdminMaxAttempts returns the number of consecutive failed auth attempts before an IP ban.
+func (relayConfig *RelayConfig) AdminMaxAttempts() int {
+	if relayConfig.adminMaxAttempts < 1 {
+		return 5
+	}
+	return relayConfig.adminMaxAttempts
+}
+
+// AdminBanDuration returns the base IP lockout duration after exceeding AdminMaxAttempts.
+func (relayConfig *RelayConfig) AdminBanDuration() time.Duration {
+	if relayConfig.adminBanDuration <= 0 {
+		return 30 * time.Minute
+	}
+	return relayConfig.adminBanDuration
+}
+
+func resolveAdminPath(rawPath string, host string, adminPassword string) (string, error) {
+	if strings.TrimSpace(adminPassword) == "" {
+		return "", nil
+	}
+	p := strings.TrimSpace(rawPath)
+	if p == "" {
+		// Derive a deterministic, unguessable hidden path when ADMIN_PATH is not explicitly set.
+		sum := sha256.Sum256([]byte("activity-relay-admin-path:" + host + ":" + adminPassword))
+		return "/manage-" + hex.EncodeToString(sum[:8]), nil
+	}
+	if !strings.HasPrefix(p, "/") {
+		p = "/" + p
+	}
+	p = strings.TrimRight(p, "/")
+	if p == "" || strings.ContainsAny(p, " \t\r\n?#\\") || strings.Contains(p, "..") {
+		return "", errors.New("ADMIN_PATH is invalid")
+	}
+	reserved := []string{"/actor", "/inbox", "/api", "/assets", "/.well-known", "/nodeinfo"}
+	for _, r := range reserved {
+		if p == r || strings.HasPrefix(p, r+"/") {
+			return "", fmt.Errorf("ADMIN_PATH %q conflicts with reserved route %q", p, r)
+		}
+	}
+	return p, nil
+}
+
+func parseAdminAllowedCIDRs(value string) ([]netip.Prefix, error) {
+	trimmed := strings.TrimSpace(value)
+	if trimmed == "" {
+		return nil, nil
+	}
+	var prefixes []netip.Prefix
+	for _, item := range strings.Split(trimmed, ",") {
+		item = strings.TrimSpace(item)
+		if item == "" {
+			continue
+		}
+		if strings.Contains(item, "/") {
+			prefix, err := netip.ParsePrefix(item)
+			if err != nil {
+				return nil, fmt.Errorf("invalid ADMIN_ALLOWED_CIDRS entry %q: %w", item, err)
+			}
+			if prefix.Addr().Is4In6() && prefix.Bits() >= 96 {
+				prefix = netip.PrefixFrom(prefix.Addr().Unmap(), prefix.Bits()-96)
+			}
+			prefixes = append(prefixes, prefix.Masked())
+		} else {
+			addr, err := netip.ParseAddr(item)
+			if err != nil {
+				return nil, fmt.Errorf("invalid ADMIN_ALLOWED_CIDRS IP %q: %w", item, err)
+			}
+			addr = addr.Unmap()
+			prefixes = append(prefixes, netip.PrefixFrom(addr, addr.BitLen()))
+		}
+	}
+	return prefixes, nil
+}
+
 // UnreachableThreshold returns the consecutive failure count required to mark an instance unreachable.
 func (relayConfig *RelayConfig) UnreachableThreshold() int {
 	if relayConfig.unreachableThreshold < 1 {
@@ -204,6 +346,10 @@ func (relayConfig *RelayConfig) RedisClient() *redis.Client {
 
 // DumpWelcomeMessage provide build and config information string.
 func (relayConfig *RelayConfig) DumpWelcomeMessage(moduleName string, version string) string {
+	adminInfo := "disabled"
+	if relayConfig.adminPath != "" {
+		adminInfo = relayConfig.domain.String() + relayConfig.adminPath
+	}
 	return fmt.Sprintf(`Welcome to Activity-Relay %s - %s
  - Configuration
 RELAY NAME      : %s
@@ -211,7 +357,8 @@ RELAY DOMAIN    : %s
 REDIS URL       : %s
 BIND ADDRESS    : %s
 JOB_CONCURRENCY : %s
-`, version, moduleName, relayConfig.serviceName, relayConfig.domain.Host, relayConfig.redisURL, relayConfig.serverBind, strconv.Itoa(relayConfig.jobConcurrency))
+ADMIN PANEL     : %s
+`, version, moduleName, relayConfig.serviceName, relayConfig.domain.Host, relayConfig.redisURL, relayConfig.serverBind, strconv.Itoa(relayConfig.jobConcurrency), adminInfo)
 }
 
 // NewMachineryServer create Redis backed Machinery Server from RelayConfig.
