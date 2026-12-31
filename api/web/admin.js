@@ -558,13 +558,23 @@
 
         <div class="setting-item">
           <div>
-            <div class="setting-title">失联自动判定参数（通过配置文件或环境变量调整）</div>
+            <div class="setting-title">定时连通性检测周期</div>
             <div class="setting-desc tabular">
-              连续投递失败阈值：<strong class="mono">${escapeHTML(cfg.unreachableThreshold || 3)}</strong> 次
-              &nbsp;·&nbsp;
-              定时连通性检测周期：<strong class="mono">${escapeHTML(cfg.healthCheckInterval || 'disabled')}</strong>
+              自动扫描所有已加入联邦并更新在线/失联状态，修改后立即生效（服务启动 5 秒后也会自动检测一次）。当前连续投递失败失联阈值：<strong class="mono">${escapeHTML(cfg.unreachableThreshold || 3)}</strong> 次。
             </div>
           </div>
+          <select class="input" id="cfgHealthInterval" style="width:auto;min-width:170px;background:var(--surface)">
+            <option value="0" ${cfg.healthCheckInterval === '0' || cfg.healthCheckInterval === 'disabled' ? 'selected' : ''}>关闭定时检测</option>
+            <option value="1m" ${cfg.healthCheckInterval === '1m' ? 'selected' : ''}>每 1 分钟</option>
+            <option value="5m" ${cfg.healthCheckInterval === '5m' ? 'selected' : ''}>每 5 分钟</option>
+            <option value="10m" ${cfg.healthCheckInterval === '10m' ? 'selected' : ''}>每 10 分钟（默认）</option>
+            <option value="15m" ${cfg.healthCheckInterval === '15m' ? 'selected' : ''}>每 15 分钟</option>
+            <option value="30m" ${cfg.healthCheckInterval === '30m' ? 'selected' : ''}>每 30 分钟</option>
+            <option value="1h" ${cfg.healthCheckInterval === '1h' ? 'selected' : ''}>每 1 小时</option>
+            ${cfg.healthCheckInterval && !['0', 'disabled', '1m', '5m', '10m', '15m', '30m', '1h'].includes(cfg.healthCheckInterval)
+              ? `<option value="${escapeHTML(cfg.healthCheckInterval)}" selected>自定义 (${escapeHTML(cfg.healthCheckInterval)})</option>`
+              : ''}
+          </select>
         </div>
       </div>`;
 
@@ -575,9 +585,10 @@
           body: JSON.stringify({
             personOnly: document.getElementById('cfgPersonOnly').checked,
             manuallyAccept: document.getElementById('cfgManuallyAccept').checked,
+            healthCheckInterval: document.getElementById('cfgHealthInterval').value,
           }),
         });
-        showToast('中继设置已保存', 'success');
+        showToast('中继设置已保存并立即生效', 'success');
         await loadDashboard();
       } catch (err) {
         showToast(err.message, 'error');
@@ -585,6 +596,7 @@
     };
     document.getElementById('cfgPersonOnly').addEventListener('change', saveConfig);
     document.getElementById('cfgManuallyAccept').addEventListener('change', saveConfig);
+    document.getElementById('cfgHealthInterval').addEventListener('change', saveConfig);
   }
 
   async function handleRowAction(btn) {

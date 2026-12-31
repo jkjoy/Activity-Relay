@@ -217,6 +217,25 @@ func (config *RelayState) IsManuallyAccept() bool {
 	return config.RelayConfig.ManuallyAccept
 }
 
+// HealthCheckInterval : Return Redis-configured health check interval string (empty means use config default)
+func (config *RelayState) HealthCheckInterval() string {
+	config.mutex.RLock()
+	defer config.mutex.RUnlock()
+
+	return config.RelayConfig.HealthCheckInterval
+}
+
+// SetHealthCheckInterval : Persist health check interval override (e.g. "5m", "10m", "0") in Redis
+func (config *RelayState) SetHealthCheckInterval(interval string) {
+	interval = strings.TrimSpace(interval)
+	if interval == "" {
+		config.RedisClient.HDel(context.TODO(), "relay:config", "health_check_interval").Result()
+	} else {
+		config.RedisClient.HSet(context.TODO(), "relay:config", "health_check_interval", interval).Result()
+	}
+	config.refresh()
+}
+
 // SetConfig : Set relay configuration
 func (config *RelayState) SetConfig(key Config, value bool) {
 	strValue := 0
@@ -362,8 +381,9 @@ type Follower struct {
 }
 
 type relayConfig struct {
-	PersonOnly     bool `json:"blockService,omitempty"`
-	ManuallyAccept bool `json:"manuallyAccept,omitempty"`
+	PersonOnly          bool   `json:"blockService,omitempty"`
+	ManuallyAccept      bool   `json:"manuallyAccept,omitempty"`
+	HealthCheckInterval string `json:"healthCheckInterval,omitempty"`
 }
 
 func loadRelayConfig(redisClient *redis.Client) (relayConfig, error) {
@@ -375,8 +395,13 @@ func loadRelayConfig(redisClient *redis.Client) (relayConfig, error) {
 	if err != nil && !errors.Is(err, redis.Nil) {
 		return relayConfig{}, err
 	}
+	healthInterval, err := redisClient.HGet(context.TODO(), "relay:config", "health_check_interval").Result()
+	if err != nil && !errors.Is(err, redis.Nil) {
+		return relayConfig{}, err
+	}
 	return relayConfig{
-		PersonOnly:     personOnly == "1",
-		ManuallyAccept: manuallyAccept == "1",
+		PersonOnly:          personOnly == "1",
+		ManuallyAccept:      manuallyAccept == "1",
+		HealthCheckInterval: strings.TrimSpace(healthInterval),
 	}, nil
 }

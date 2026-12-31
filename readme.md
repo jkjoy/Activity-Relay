@@ -64,7 +64,7 @@ JOB_CONCURRENCY: 50
 # ADMIN_BAN_DURATION: 30m
 # MANUALLY_ACCEPT: false
 # UNREACHABLE_THRESHOLD: 3
-# HEALTH_CHECK_INTERVAL: 30m
+# HEALTH_CHECK_INTERVAL: 10m
 ```
 
 ### Environment Variable
@@ -89,7 +89,7 @@ JOB_CONCURRENCY: 50
  - ADMIN_BAN_DURATION (optional; base lockout duration for brute-force IP bans, escalates on repeat strikes, default `30m`)
  - MANUALLY_ACCEPT (optional; initial join approval policy when not yet set in Redis; default `false` allows instances to join automatically without approval; can also be toggled live in the admin panel)
  - UNREACHABLE_THRESHOLD (optional; consecutive delivery failures before marking an instance unreachable, default `3`)
- - HEALTH_CHECK_INTERVAL (optional; periodic connectivity probe interval such as `30m` or `0` to disable, default `30m`)
+ - HEALTH_CHECK_INTERVAL (optional; periodic connectivity probe interval such as `5m`, `10m`, `1h`, or `0` to disable, default `10m`, min `1m`; can also be changed live in the admin panel)
 
 ## Web Frontend & Hidden Admin Panel
 

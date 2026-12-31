@@ -28,5 +28,6 @@ JOB_CONCURRENCY: 50
 # MANUALLY_ACCEPT: false
 # Consecutive delivery failures before marking a domain unreachable (default: 3)
 # UNREACHABLE_THRESHOLD: 3
-# Periodic background health check interval, e.g. 30m, 1h, or 0 to disable (default: 30m)
-# HEALTH_CHECK_INTERVAL: 30m
+# Periodic background health check interval, e.g. 5m, 10m, 1h, or 0 to disable (default: 10m, min: 1m;
+# can also be changed live in the admin panel)
+# HEALTH_CHECK_INTERVAL: 10m

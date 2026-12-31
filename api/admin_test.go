@@ -366,12 +366,21 @@ func TestAdminAuthAndManagementFlow(t *testing.T) {
 		t.Fatalf("expected manuallyAccept=true after config update, code=%d val=%v", cfgRec.Code, RelayState.IsManuallyAccept())
 	}
 
-	cfgOffReq := httptest.NewRequest(http.MethodPost, "/secret-ops/api/config", bytes.NewBufferString(`{"manuallyAccept":false}`))
+	cfgOffReq := httptest.NewRequest(http.MethodPost, "/secret-ops/api/config", bytes.NewBufferString(`{"manuallyAccept":false,"healthCheckInterval":"5m"}`))
 	cfgOffReq.RemoteAddr = "127.0.0.1:12345"
 	cfgOffReq.AddCookie(sessionCookie)
 	cfgOffRec := httptest.NewRecorder()
 	handleRootRouter(cfgOffRec, cfgOffReq)
-	if cfgOffRec.Code != http.StatusOK || RelayState.IsManuallyAccept() {
-		t.Fatalf("expected manuallyAccept=false after disabling, code=%d val=%v", cfgOffRec.Code, RelayState.IsManuallyAccept())
+	if cfgOffRec.Code != http.StatusOK || RelayState.IsManuallyAccept() || effectiveHealthCheckIntervalString() != "5m" {
+		t.Fatalf("expected manuallyAccept=false and interval=5m, code=%d val=%v interval=%s", cfgOffRec.Code, RelayState.IsManuallyAccept(), effectiveHealthCheckIntervalString())
+	}
+
+	badIntervalReq := httptest.NewRequest(http.MethodPost, "/secret-ops/api/config", bytes.NewBufferString(`{"healthCheckInterval":"10s"}`))
+	badIntervalReq.RemoteAddr = "127.0.0.1:12345"
+	badIntervalReq.AddCookie(sessionCookie)
+	badIntervalRec := httptest.NewRecorder()
+	handleRootRouter(badIntervalRec, badIntervalReq)
+	if badIntervalRec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for sub-1m interval, got %d", badIntervalRec.Code)
 	}
 }

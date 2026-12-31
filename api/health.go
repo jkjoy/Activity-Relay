@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -17,6 +18,7 @@ import (
 var (
 	healthCheckClient  *http.Client
 	healthCheckRunning atomic.Bool
+	healthReloadCh     = make(chan struct{}, 1)
 )
 
 // HealthCheckSummary describes the outcome of a health check run.
@@ -209,20 +211,108 @@ func CheckAllInstances(ctx context.Context) (HealthCheckSummary, error) {
 	return summary, nil
 }
 
-// StartPeriodicHealthChecker runs background connectivity checks on the given interval.
-func StartPeriodicHealthChecker(ctx context.Context, interval time.Duration) {
-	if interval <= 0 {
-		return
+// ParseHealthCheckInterval validates and normalizes a user-supplied interval string.
+// Returns (duration, canonicalString, error). "0"/"off"/"disabled" disables periodic checks.
+func ParseHealthCheckInterval(raw string) (time.Duration, string, error) {
+	v := strings.TrimSpace(strings.ToLower(raw))
+	if v == "" || v == "0" || v == "off" || v == "disabled" {
+		return 0, "0", nil
 	}
-	logrus.Infof("Periodic federation health check enabled (interval: %s)", interval)
+	d, err := time.ParseDuration(v)
+	if err != nil {
+		return 0, "", errors.New("检测周期格式无效，请使用如 5m、10m、1h 或 0（关闭）")
+	}
+	if d < time.Minute {
+		return 0, "", errors.New("定时检测周期不能小于 1 分钟（1m），如需关闭请设为 0")
+	}
+	if d > 24*time.Hour {
+		return 0, "", errors.New("定时检测周期不能大于 24 小时（24h）")
+	}
+	return d, formatShortDuration(d), nil
+}
+
+func formatShortDuration(d time.Duration) string {
+	if d <= 0 {
+		return "0"
+	}
+	if d%time.Hour == 0 {
+		return fmt.Sprintf("%dh", int(d/time.Hour))
+	}
+	if d%time.Minute == 0 {
+		return fmt.Sprintf("%dm", int(d/time.Minute))
+	}
+	return d.String()
+}
+
+func effectiveHealthCheckInterval() time.Duration {
+	if RelayState != nil {
+		if raw := RelayState.HealthCheckInterval(); raw != "" {
+			if d, _, err := ParseHealthCheckInterval(raw); err == nil {
+				return d
+			}
+		}
+	}
+	if GlobalConfig != nil {
+		return GlobalConfig.HealthCheckInterval()
+	}
+	return 10 * time.Minute
+}
+
+func effectiveHealthCheckIntervalString() string {
+	return formatShortDuration(effectiveHealthCheckInterval())
+}
+
+// NotifyHealthCheckIntervalChanged wakes the periodic health checker to apply an updated interval.
+func NotifyHealthCheckIntervalChanged() {
+	select {
+	case healthReloadCh <- struct{}{}:
+	default:
+	}
+}
+
+// StartPeriodicHealthChecker runs an initial connectivity check shortly after startup
+// and continues probing periodically using the live effective interval.
+func StartPeriodicHealthChecker(ctx context.Context) {
 	go func() {
-		ticker := time.NewTicker(interval)
-		defer ticker.Stop()
-		for {
+		// Run an initial check shortly after startup when enabled so the list populates promptly.
+		if interval := effectiveHealthCheckInterval(); interval > 0 {
+			logrus.Infof("Periodic federation health check enabled (interval: %s)", formatShortDuration(interval))
+			startupTimer := time.NewTimer(5 * time.Second)
 			select {
 			case <-ctx.Done():
+				startupTimer.Stop()
 				return
-			case <-ticker.C:
+			case <-healthReloadCh:
+				startupTimer.Stop()
+			case <-startupTimer.C:
+				if summary, err := CheckAllInstances(ctx); err == nil {
+					logrus.Infof("Initial health check finished: total=%d online=%d unreachable=%d",
+						summary.Total, summary.Online, summary.Unreachable)
+				}
+			}
+		}
+
+		for {
+			interval := effectiveHealthCheckInterval()
+			if interval <= 0 {
+				select {
+				case <-ctx.Done():
+					return
+				case <-healthReloadCh:
+					continue
+				}
+			}
+
+			timer := time.NewTimer(interval)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return
+			case <-healthReloadCh:
+				timer.Stop()
+				logrus.Infof("Periodic federation health check interval updated: %s", formatShortDuration(effectiveHealthCheckInterval()))
+				continue
+			case <-timer.C:
 				summary, err := CheckAllInstances(ctx)
 				if err != nil {
 					logrus.Debug("Periodic health check skipped: ", err)

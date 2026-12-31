@@ -134,14 +134,17 @@ func NewRelayConfig() (*RelayConfig, error) {
 		unreachableThreshold = 3
 	}
 
-	healthCheckInterval := 30 * time.Minute
-	if rawInterval := viper.GetString("HEALTH_CHECK_INTERVAL"); rawInterval != "" {
+	healthCheckInterval := 10 * time.Minute
+	if rawInterval := strings.TrimSpace(viper.GetString("HEALTH_CHECK_INTERVAL")); rawInterval != "" {
 		if rawInterval == "0" || rawInterval == "off" || rawInterval == "disabled" {
 			healthCheckInterval = 0
-		} else if parsed, err := time.ParseDuration(rawInterval); err == nil && parsed >= 0 {
+		} else if parsed, err := time.ParseDuration(rawInterval); err == nil && parsed >= time.Minute {
 			healthCheckInterval = parsed
+		} else if err == nil && parsed > 0 && parsed < time.Minute {
+			logrus.Warn("HEALTH_CHECK_INTERVAL: MINIMUM IS 1m, CLAMPING TO 1m.")
+			healthCheckInterval = time.Minute
 		} else {
-			logrus.Warn("HEALTH_CHECK_INTERVAL: INVALID VALUE, USING DEFAULT 30m.")
+			logrus.Warn("HEALTH_CHECK_INTERVAL: INVALID VALUE, USING DEFAULT 10m.")
 		}
 	}
 

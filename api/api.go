@@ -40,9 +40,7 @@ func Entrypoint(g *models.RelayConfig, v string) error {
 
 	handlersRegister()
 
-	if GlobalConfig.HealthCheckInterval() > 0 {
-		StartPeriodicHealthChecker(context.Background(), GlobalConfig.HealthCheckInterval())
-	}
+	StartPeriodicHealthChecker(context.Background())
 
 	logrus.Info("Starting API Server at ", GlobalConfig.ServerBind())
 	err = http.ListenAndServe(GlobalConfig.ServerBind(), nil)

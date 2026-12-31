@@ -797,13 +797,10 @@ func handleAdminDashboard(w http.ResponseWriter, r *http.Request) {
 		pending = []models.PendingFollow{}
 	}
 
-	intervalStr := "disabled"
+	intervalStr := effectiveHealthCheckIntervalString()
 	threshold := 3
 	if GlobalConfig != nil {
 		threshold = GlobalConfig.UnreachableThreshold()
-		if GlobalConfig.HealthCheckInterval() > 0 {
-			intervalStr = GlobalConfig.HealthCheckInterval().String()
-		}
 	}
 
 	resp := AdminDashboardResponse{
@@ -1115,14 +1112,24 @@ func handleAdminConfigUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req struct {
-		PersonOnly     *bool `json:"personOnly"`
-		ManuallyAccept *bool `json:"manuallyAccept"`
+		PersonOnly          *bool   `json:"personOnly"`
+		ManuallyAccept      *bool   `json:"manuallyAccept"`
+		HealthCheckInterval *string `json:"healthCheckInterval"`
 	}
 	if err := decodeJSONBody(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "请求格式无效")
 		return
 	}
 
+	if req.HealthCheckInterval != nil {
+		_, canonical, err := ParseHealthCheckInterval(*req.HealthCheckInterval)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		RelayState.SetHealthCheckInterval(canonical)
+		NotifyHealthCheckIntervalChanged()
+	}
 	if req.PersonOnly != nil {
 		RelayState.SetConfig(models.PersonOnly, *req.PersonOnly)
 	}
@@ -1131,8 +1138,9 @@ func handleAdminConfigUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, map[string]interface{}{
-		"ok":             true,
-		"personOnly":     RelayState.IsPersonOnly(),
-		"manuallyAccept": RelayState.IsManuallyAccept(),
+		"ok":                  true,
+		"personOnly":          RelayState.IsPersonOnly(),
+		"manuallyAccept":      RelayState.IsManuallyAccept(),
+		"healthCheckInterval": effectiveHealthCheckIntervalString(),
 	})
 }
