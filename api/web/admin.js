@@ -513,8 +513,22 @@
     // settings tab
     subToolbar.innerHTML = '';
     const cfg = state.data.config || {};
+    const relay = state.data.relay || {};
     content.innerHTML = `
       <div class="settings-wrap">
+        <div class="setting-item">
+          <div>
+            <div class="setting-title">中继站代号与订阅地址</div>
+            <div class="setting-desc mono">
+              代号：<strong>${escapeHTML(relay.handle || '-')}</strong>
+              &nbsp;·&nbsp;
+              Inbox：<strong>${escapeHTML(relay.inboxUrl || '-')}</strong>
+              &nbsp;·&nbsp;
+              Actor：<strong>${escapeHTML(relay.actorUrl || '-')}</strong>
+            </div>
+          </div>
+        </div>
+
         <div class="setting-item">
           <div>
             <div class="setting-title">仅允许 Person 类型账号转发 (person-only)</div>

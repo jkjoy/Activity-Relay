@@ -85,6 +85,10 @@ func TestPublicStatusAndHiddenFrontendEntry(t *testing.T) {
 	if resp.Stats.TotalJoined != 2 || resp.Stats.Joined != 1 || resp.Stats.Unreachable != 1 || resp.Stats.Blocked != 1 {
 		t.Fatalf("unexpected stats: %+v", resp.Stats)
 	}
+	wantHandle := "@relay@" + GlobalConfig.ServerHostname().Host
+	if resp.Relay.Handle != wantHandle {
+		t.Fatalf("expected relay handle %q, got %q", wantHandle, resp.Relay.Handle)
+	}
 	if len(resp.Joined) != 1 || resp.Joined[0].Domain != "healthy.example.com" {
 		t.Fatalf("unexpected joined list: %+v", resp.Joined)
 	}

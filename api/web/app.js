@@ -94,6 +94,7 @@
       relay.summary || 'ActivityPub 联邦中继服务，帮助不同实例之间高效同步公开动态。';
     document.getElementById('inboxUrl').textContent = relay.inboxUrl || '-';
     document.getElementById('actorUrl').textContent = relay.actorUrl || '-';
+    document.getElementById('relayHandle').textContent = relay.handle || (relay.domain ? '@relay@' + relay.domain : '-');
 
     const policyBadge = document.getElementById('joinPolicyBadge');
     if (policyBadge) {

@@ -64,6 +64,8 @@ type RelayInfoView struct {
 	Image          string `json:"image,omitempty"`
 	InboxURL       string `json:"inboxUrl"`
 	ActorURL       string `json:"actorUrl"`
+	Handle         string `json:"handle"`
+	Webfinger      string `json:"webfinger"`
 	Version        string `json:"version"`
 	ManuallyAccept bool   `json:"manuallyAccept"`
 }
@@ -504,6 +506,16 @@ func buildRelayInfo() RelayInfoView {
 	if RelayState != nil {
 		manuallyAccept = RelayState.IsManuallyAccept()
 	}
+	username := RelayActor.PreferredUsername
+	if username == "" {
+		username = "relay"
+	}
+	handle := ""
+	webfinger := ""
+	if domainHost != "" {
+		handle = "@" + username + "@" + domainHost
+		webfinger = "acct:" + username + "@" + domainHost
+	}
 	return RelayInfoView{
 		ServiceName:    serviceName,
 		Domain:         domainHost,
@@ -512,6 +524,8 @@ func buildRelayInfo() RelayInfoView {
 		Image:          image,
 		InboxURL:       baseURL + "/inbox",
 		ActorURL:       baseURL + "/actor",
+		Handle:         handle,
+		Webfinger:      webfinger,
 		Version:        version,
 		ManuallyAccept: manuallyAccept,
 	}
