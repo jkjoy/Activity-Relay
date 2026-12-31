@@ -67,6 +67,7 @@ func initConfig(cmd *cobra.Command) error {
 		viper.BindEnv("ADMIN_TRUST_PROXY")
 		viper.BindEnv("ADMIN_MAX_ATTEMPTS")
 		viper.BindEnv("ADMIN_BAN_DURATION")
+		viper.BindEnv("MANUALLY_ACCEPT")
 		viper.BindEnv("UNREACHABLE_THRESHOLD")
 		viper.BindEnv("HEALTH_CHECK_INTERVAL")
 	}

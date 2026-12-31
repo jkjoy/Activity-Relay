@@ -57,14 +57,15 @@ type FederatedInstanceView struct {
 
 // RelayInfoView holds public relay identity metadata.
 type RelayInfoView struct {
-	ServiceName string `json:"serviceName"`
-	Domain      string `json:"domain"`
-	Summary     string `json:"summary"`
-	Icon        string `json:"icon,omitempty"`
-	Image       string `json:"image,omitempty"`
-	InboxURL    string `json:"inboxUrl"`
-	ActorURL    string `json:"actorUrl"`
-	Version     string `json:"version"`
+	ServiceName    string `json:"serviceName"`
+	Domain         string `json:"domain"`
+	Summary        string `json:"summary"`
+	Icon           string `json:"icon,omitempty"`
+	Image          string `json:"image,omitempty"`
+	InboxURL       string `json:"inboxUrl"`
+	ActorURL       string `json:"actorUrl"`
+	Version        string `json:"version"`
+	ManuallyAccept bool   `json:"manuallyAccept"`
 }
 
 // RelayStatsView holds summary counters for frontend display.
@@ -456,12 +457,27 @@ func handleHiddenAdminRouter(w http.ResponseWriter, r *http.Request, prefix stri
 		requireAdminAuth(handleAdminDomainLimit)(w, r)
 	case "/api/pending/accept":
 		requireAdminAuth(handleAdminPendingAccept)(w, r)
+	case "/api/pending/accept-all":
+		requireAdminAuth(handleAdminPendingAcceptAll)(w, r)
 	case "/api/pending/reject":
 		requireAdminAuth(handleAdminPendingReject)(w, r)
 	case "/api/config":
 		requireAdminAuth(handleAdminConfigUpdate)(w, r)
 	default:
 		http.NotFound(w, r)
+	}
+}
+
+func applyDefaultJoinPolicy(globalConfig *models.RelayConfig) {
+	if globalConfig == nil || RelayState == nil || RelayState.RedisClient == nil {
+		return
+	}
+	if !globalConfig.HasManuallyAcceptDefault() {
+		return
+	}
+	exists, err := RelayState.RedisClient.HExists(context.TODO(), "relay:config", "manually_accept").Result()
+	if err == nil && !exists {
+		RelayState.SetConfig(models.ManuallyAccept, globalConfig.ManuallyAcceptDefault())
 	}
 }
 
@@ -472,6 +488,7 @@ func buildRelayInfo() RelayInfoView {
 	summary := ""
 	icon := ""
 	image := ""
+	manuallyAccept := false
 	if GlobalConfig != nil {
 		if GlobalConfig.ServerHostname() != nil {
 			domainHost = GlobalConfig.ServerHostname().Host
@@ -484,15 +501,19 @@ func buildRelayInfo() RelayInfoView {
 		icon = GlobalConfig.ServiceIconURL()
 		image = GlobalConfig.ServiceImageURL()
 	}
+	if RelayState != nil {
+		manuallyAccept = RelayState.IsManuallyAccept()
+	}
 	return RelayInfoView{
-		ServiceName: serviceName,
-		Domain:      domainHost,
-		Summary:     summary,
-		Icon:        icon,
-		Image:       image,
-		InboxURL:    baseURL + "/inbox",
-		ActorURL:    baseURL + "/actor",
-		Version:     version,
+		ServiceName:    serviceName,
+		Domain:         domainHost,
+		Summary:        summary,
+		Icon:           icon,
+		Image:          image,
+		InboxURL:       baseURL + "/inbox",
+		ActorURL:       baseURL + "/actor",
+		Version:        version,
+		ManuallyAccept: manuallyAccept,
 	}
 }
 
@@ -1022,6 +1043,30 @@ func handleAdminPendingAccept(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]interface{}{"ok": true})
+}
+
+func handleAdminPendingAcceptAll(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+
+	pending, err := RelayState.ListPendingFollows()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	accepted := make([]string, 0, len(pending))
+	for _, item := range pending {
+		if err := respondPendingFollow(item.Domain, "Accept"); err == nil {
+			accepted = append(accepted, item.Domain)
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]interface{}{
+		"ok":       true,
+		"accepted": accepted,
+		"count":    len(accepted),
+	})
 }
 
 func handleAdminPendingReject(w http.ResponseWriter, r *http.Request) {

@@ -59,6 +59,7 @@ func initialize(globalConfig *models.RelayConfig) error {
 	redisClient := globalConfig.RedisClient()
 	RelayState = models.NewState(redisClient, true)
 	RelayState.ListenNotify(nil)
+	applyDefaultJoinPolicy(globalConfig)
 
 	MachineryServer, err = models.NewMachineryServer(globalConfig)
 	if err != nil {

@@ -95,6 +95,17 @@
     document.getElementById('inboxUrl').textContent = relay.inboxUrl || '-';
     document.getElementById('actorUrl').textContent = relay.actorUrl || '-';
 
+    const policyBadge = document.getElementById('joinPolicyBadge');
+    if (policyBadge) {
+      if (relay.manuallyAccept) {
+        policyBadge.className = 'badge badge-amber';
+        policyBadge.innerHTML = '<span class="dot dot-amber"></span>需管理员审核加入';
+      } else {
+        policyBadge.className = 'badge badge-green';
+        policyBadge.innerHTML = '<span class="dot dot-green"></span>无需审核 · 自动加入';
+      }
+    }
+
     if (relay.icon && /^https?:\/\//i.test(relay.icon)) {
       const iconWrap = document.getElementById('relayIcon');
       iconWrap.innerHTML = '';

@@ -62,6 +62,7 @@ JOB_CONCURRENCY: 50
 # ADMIN_TRUST_PROXY: false
 # ADMIN_MAX_ATTEMPTS: 5
 # ADMIN_BAN_DURATION: 30m
+# MANUALLY_ACCEPT: false
 # UNREACHABLE_THRESHOLD: 3
 # HEALTH_CHECK_INTERVAL: 30m
 ```
@@ -86,6 +87,7 @@ JOB_CONCURRENCY: 50
  - ADMIN_TRUST_PROXY (optional; set `true` only behind a trusted reverse proxy so `CF-Connecting-IP`/`X-Real-IP`/`X-Forwarded-For` are honored; default `false` uses `RemoteAddr` to prevent IP spoofing)
  - ADMIN_MAX_ATTEMPTS (optional; consecutive failed login or Bearer auth attempts before banning the IP, default `5`)
  - ADMIN_BAN_DURATION (optional; base lockout duration for brute-force IP bans, escalates on repeat strikes, default `30m`)
+ - MANUALLY_ACCEPT (optional; initial join approval policy when not yet set in Redis; default `false` allows instances to join automatically without approval; can also be toggled live in the admin panel)
  - UNREACHABLE_THRESHOLD (optional; consecutive delivery failures before marking an instance unreachable, default `3`)
  - HEALTH_CHECK_INTERVAL (optional; periodic connectivity probe interval such as `30m` or `0` to disable, default `30m`)
 

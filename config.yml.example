@@ -23,6 +23,9 @@ JOB_CONCURRENCY: 50
 # ADMIN_MAX_ATTEMPTS: 5
 # Base IP ban duration on brute-force detection; escalates on repeat strikes (default: 30m)
 # ADMIN_BAN_DURATION: 30m
+# Require manual approval for new federated instances (default: false = auto-accept without review;
+# can also be toggled anytime in the admin panel)
+# MANUALLY_ACCEPT: false
 # Consecutive delivery failures before marking a domain unreachable (default: 3)
 # UNREACHABLE_THRESHOLD: 3
 # Periodic background health check interval, e.g. 30m, 1h, or 0 to disable (default: 30m)

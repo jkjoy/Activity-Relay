@@ -426,15 +426,64 @@
     }
 
     if (state.activeTab === 'pending') {
-      subToolbar.innerHTML = '';
-      const items = (state.data.pending || []).filter((item) =>
+      const cfg = state.data.config || {};
+      const allPending = state.data.pending || [];
+      subToolbar.innerHTML = `
+        <div class="sub-toolbar">
+          <div class="sub-toolbar-left">
+            <span class="badge ${cfg.manuallyAccept ? 'badge-amber' : 'badge-green'}">
+              <span class="dot ${cfg.manuallyAccept ? 'dot-amber' : 'dot-green'}"></span>
+              ${cfg.manuallyAccept ? '当前模式：需手动审核加入' : '当前模式：默认无需审核，自动加入'}
+            </span>
+            <button class="btn btn-sm" type="button" id="toggleJoinPolicyBtn">
+              ${cfg.manuallyAccept ? '切换为无需审核（自动加入）' : '开启手动审核模式'}
+            </button>
+          </div>
+          <div class="sub-toolbar-right">
+            ${allPending.length > 0 ? `<button class="btn btn-sm btn-green" type="button" id="acceptAllPendingBtn">全部同意 (${allPending.length})</button>` : ''}
+          </div>
+        </div>`;
+
+      document.getElementById('toggleJoinPolicyBtn').addEventListener('click', async () => {
+        const nextManual = !cfg.manuallyAccept;
+        try {
+          await apiRequest('/api/admin/config', {
+            method: 'POST',
+            body: JSON.stringify({ manuallyAccept: nextManual }),
+          });
+          showToast(nextManual ? '已开启手动审核：新联邦需批准后加入' : '已切换为无需审核：新联邦将自动加入', 'success');
+          await loadDashboard();
+        } catch (err) {
+          showToast(err.message, 'error');
+        }
+      });
+
+      const acceptAllBtn = document.getElementById('acceptAllPendingBtn');
+      if (acceptAllBtn) {
+        acceptAllBtn.addEventListener('click', async () => {
+          acceptAllBtn.disabled = true;
+          try {
+            const res = await apiRequest('/api/admin/pending/accept-all', {
+              method: 'POST',
+              body: JSON.stringify({}),
+            });
+            showToast(`已同意 ${res.count || 0} 个联邦加入中继`, 'success');
+            await loadDashboard();
+          } catch (err) {
+            showToast(err.message, 'error');
+            acceptAllBtn.disabled = false;
+          }
+        });
+      }
+
+      const items = allPending.filter((item) =>
         !q || item.domain.toLowerCase().includes(q)
       );
       if (items.length === 0) {
         content.innerHTML = `
           <div class="empty-state">
             <h3>暂无待审核的加入请求</h3>
-            <p>开启「手动审核加入请求」后，新订阅请求会出现在此处等待批准。</p>
+            <p>${cfg.manuallyAccept ? '当前处于手动审核模式，有新联邦申请加入时会显示在这里。' : '当前为默认无需审核模式，新联邦订阅后会自动通过加入。'}</p>
           </div>`;
         return;
       }
@@ -479,8 +528,13 @@
 
         <div class="setting-item">
           <div>
-            <div class="setting-title">手动审核联邦加入请求 (manually-accept)</div>
-            <div class="setting-desc">开启后新联邦订阅不会自动通过，需在「待审核」标签中手动批准。</div>
+            <div class="setting-title">
+              手动审核联邦加入请求 (manually-accept)
+              <span class="badge ${cfg.manuallyAccept ? 'badge-amber' : 'badge-green'}" style="margin-left:6px">
+                ${cfg.manuallyAccept ? '需审核' : '默认：无需审核自动加入'}
+              </span>
+            </div>
+            <div class="setting-desc">默认关闭：任何未被拉黑的联邦订阅后立即自动加入；开启后新订阅需在「待审核」中手动批准。</div>
           </div>
           <label class="switch">
             <input type="checkbox" id="cfgManuallyAccept" ${cfg.manuallyAccept ? 'checked' : ''}>

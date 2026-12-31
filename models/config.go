@@ -39,10 +39,12 @@ type RelayConfig struct {
 	adminPath            string
 	adminAllowedCIDRs    []netip.Prefix
 	adminTrustProxy      bool
-	adminMaxAttempts     int
-	adminBanDuration     time.Duration
-	unreachableThreshold int
-	healthCheckInterval  time.Duration
+	adminMaxAttempts      int
+	adminBanDuration      time.Duration
+	manuallyAcceptDefault bool
+	hasManuallyAcceptCfg  bool
+	unreachableThreshold  int
+	healthCheckInterval   time.Duration
 }
 
 // NewRelayConfig create valid RelayConfig from viper configuration.
@@ -66,6 +68,9 @@ func NewRelayConfig() (*RelayConfig, error) {
 		return nil, err
 	}
 	if err := viper.BindEnv("ADMIN_BAN_DURATION"); err != nil {
+		return nil, err
+	}
+	if err := viper.BindEnv("MANUALLY_ACCEPT"); err != nil {
 		return nil, err
 	}
 	if err := viper.BindEnv("UNREACHABLE_THRESHOLD"); err != nil {
@@ -161,25 +166,27 @@ func NewRelayConfig() (*RelayConfig, error) {
 	}
 
 	relayConfig := &RelayConfig{
-		actorKey:             privateKey,
-		domain:               domain,
-		redisClient:          redisClient,
-		redisURL:             redisURL,
-		serverBind:           serverBind,
-		serviceName:          viper.GetString("RELAY_SERVICENAME"),
-		serviceSummary:       viper.GetString("RELAY_SUMMARY"),
-		serviceIconURL:       iconURL,
-		serviceImageURL:      imageURL,
-		jobConcurrency:       jobConcurrency,
-		outboundBlockedCIDRs: outboundBlockedCIDRs,
-		adminPassword:        adminPassword,
-		adminPath:            adminPath,
-		adminAllowedCIDRs:    adminAllowedCIDRs,
-		adminTrustProxy:      viper.GetBool("ADMIN_TRUST_PROXY"),
-		adminMaxAttempts:     adminMaxAttempts,
-		adminBanDuration:     adminBanDuration,
-		unreachableThreshold: unreachableThreshold,
-		healthCheckInterval:  healthCheckInterval,
+		actorKey:              privateKey,
+		domain:                domain,
+		redisClient:           redisClient,
+		redisURL:              redisURL,
+		serverBind:            serverBind,
+		serviceName:           viper.GetString("RELAY_SERVICENAME"),
+		serviceSummary:        viper.GetString("RELAY_SUMMARY"),
+		serviceIconURL:        iconURL,
+		serviceImageURL:       imageURL,
+		jobConcurrency:        jobConcurrency,
+		outboundBlockedCIDRs:  outboundBlockedCIDRs,
+		adminPassword:         adminPassword,
+		adminPath:             adminPath,
+		adminAllowedCIDRs:     adminAllowedCIDRs,
+		adminTrustProxy:       viper.GetBool("ADMIN_TRUST_PROXY"),
+		adminMaxAttempts:      adminMaxAttempts,
+		adminBanDuration:      adminBanDuration,
+		manuallyAcceptDefault: viper.GetBool("MANUALLY_ACCEPT"),
+		hasManuallyAcceptCfg:  viper.IsSet("MANUALLY_ACCEPT"),
+		unreachableThreshold:  unreachableThreshold,
+		healthCheckInterval:   healthCheckInterval,
 	}
 	relayConfig.outboundTransport = newOutboundHTTPTransport(outboundBlockedCIDRs)
 	httpClient = relayConfig.OutboundHTTPClient(10 * time.Second)
@@ -327,6 +334,16 @@ func (relayConfig *RelayConfig) UnreachableThreshold() int {
 // HealthCheckInterval returns the interval for periodic background health checks (0 disables it).
 func (relayConfig *RelayConfig) HealthCheckInterval() time.Duration {
 	return relayConfig.healthCheckInterval
+}
+
+// ManuallyAcceptDefault returns the configured initial manual-approval setting (default false: auto-accept).
+func (relayConfig *RelayConfig) ManuallyAcceptDefault() bool {
+	return relayConfig.manuallyAcceptDefault
+}
+
+// HasManuallyAcceptDefault reports whether MANUALLY_ACCEPT was explicitly set in config/env.
+func (relayConfig *RelayConfig) HasManuallyAcceptDefault() bool {
+	return relayConfig.hasManuallyAcceptCfg
 }
 
 // JobConcurrency is API Worker's jobConcurrency definition.

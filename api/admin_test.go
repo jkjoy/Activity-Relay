@@ -22,6 +22,7 @@ func setTestAdminConfig(t *testing.T, overrides map[string]interface{}) {
 		"ADMIN_TRUST_PROXY",
 		"ADMIN_MAX_ATTEMPTS",
 		"ADMIN_BAN_DURATION",
+		"MANUALLY_ACCEPT",
 	}
 	orig := make(map[string]interface{}, len(keys))
 	for _, k := range keys {
@@ -346,5 +347,27 @@ func TestAdminAuthAndManagementFlow(t *testing.T) {
 	}
 	if contains(RelayState.BlockedDomainsSnapshot(), "bad.example.com") {
 		t.Fatal("expected bad.example.com to be unblocked")
+	}
+
+	// 7. Default join policy is auto-accept (manuallyAccept=false) and can be toggled via API
+	if RelayState.IsManuallyAccept() {
+		t.Fatal("expected default join policy to be auto-accept (manuallyAccept=false)")
+	}
+	cfgReq := httptest.NewRequest(http.MethodPost, "/secret-ops/api/config", bytes.NewBufferString(`{"manuallyAccept":true}`))
+	cfgReq.RemoteAddr = "127.0.0.1:12345"
+	cfgReq.AddCookie(sessionCookie)
+	cfgRec := httptest.NewRecorder()
+	handleRootRouter(cfgRec, cfgReq)
+	if cfgRec.Code != http.StatusOK || !RelayState.IsManuallyAccept() {
+		t.Fatalf("expected manuallyAccept=true after config update, code=%d val=%v", cfgRec.Code, RelayState.IsManuallyAccept())
+	}
+
+	cfgOffReq := httptest.NewRequest(http.MethodPost, "/secret-ops/api/config", bytes.NewBufferString(`{"manuallyAccept":false}`))
+	cfgOffReq.RemoteAddr = "127.0.0.1:12345"
+	cfgOffReq.AddCookie(sessionCookie)
+	cfgOffRec := httptest.NewRecorder()
+	handleRootRouter(cfgOffRec, cfgOffReq)
+	if cfgOffRec.Code != http.StatusOK || RelayState.IsManuallyAccept() {
+		t.Fatalf("expected manuallyAccept=false after disabling, code=%d val=%v", cfgOffRec.Code, RelayState.IsManuallyAccept())
 	}
 }
