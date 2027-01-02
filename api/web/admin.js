@@ -72,14 +72,14 @@
     });
   }
 
-  function renderProtocolBadge(p) {
+  function renderProtocolChip(p) {
     if (p === 'follower') {
-      return `<span class="badge badge-muted badge-icon-only" title="实例类型：LitePub / Actor 互关订阅" aria-label="LitePub Actor 订阅">${ICONS.actor}</span>`;
+      return `<span class="metric-chip" title="实例类型：LitePub / Actor 互关订阅" aria-label="LitePub Actor 订阅">${ICONS.actor}</span>`;
     }
     if (p === 'both') {
-      return `<span class="badge badge-muted badge-icon-only" title="实例类型：双协议订阅 (Inbox + Actor)" aria-label="双协议订阅">${ICONS.both}</span>`;
+      return `<span class="metric-chip" title="实例类型：双协议订阅 (Inbox + Actor)" aria-label="双协议订阅">${ICONS.both}</span>`;
     }
-    return `<span class="badge badge-muted badge-icon-only" title="实例类型：Mastodon / Misskey (Inbox 订阅)" aria-label="Mastodon Inbox 订阅">${ICONS.inbox}</span>`;
+    return `<span class="metric-chip" title="实例类型：Mastodon / Misskey (Inbox 订阅)" aria-label="Mastodon Inbox 订阅">${ICONS.inbox}</span>`;
   }
 
   function softwareIcon(software) {
@@ -123,12 +123,15 @@
     const hasAny = item.userCount !== undefined && item.userCount !== null ||
       item.postCount !== undefined && item.postCount !== null ||
       item.peerCount !== undefined && item.peerCount !== null;
-    if (!hasAny) return '';
+    const statsChips = hasAny
+      ? `<span class="metric-chip" title="实例用户数" aria-label="实例用户数">${ICONS.users}<strong>${escapeHTML(formatCount(item.userCount))}</strong></span>
+        <span class="metric-chip" title="实例消息数" aria-label="实例消息数">${ICONS.posts}<strong>${escapeHTML(formatCount(item.postCount))}</strong></span>
+        <span class="metric-chip" title="实例互联数" aria-label="实例互联数">${ICONS.peers}<strong>${escapeHTML(formatCount(item.peerCount))}</strong></span>`
+      : '';
     return `
       <div class="instance-stats tabular">
-        <span class="metric-chip" title="实例用户数" aria-label="实例用户数">${ICONS.users}<strong>${escapeHTML(formatCount(item.userCount))}</strong></span>
-        <span class="metric-chip" title="实例消息数" aria-label="实例消息数">${ICONS.posts}<strong>${escapeHTML(formatCount(item.postCount))}</strong></span>
-        <span class="metric-chip" title="实例互联数" aria-label="实例互联数">${ICONS.peers}<strong>${escapeHTML(formatCount(item.peerCount))}</strong></span>
+        ${statsChips}
+        ${renderProtocolChip(item.protocol)}
       </div>`;
   }
 
@@ -297,7 +300,6 @@
                   ${nodeNameHTML}
                   ${statusBadge}
                   ${renderVersionBadge(item)}
-                  ${renderProtocolBadge(item.protocol)}
                   ${limitedBadge}
                 </div>
                 ${renderMetricsHTML(item)}
@@ -416,7 +418,6 @@
                   <a class="domain-link mono" href="${domainHref(item.domain)}" target="_blank" rel="noopener noreferrer">${escapeHTML(item.domain)}</a>
                   <span class="badge badge-amber"><span class="dot dot-amber"></span>连续失败 ${escapeHTML(item.failCount || 1)} 次</span>
                   ${renderVersionBadge(item)}
-                  ${renderProtocolBadge(item.protocol)}
                 </div>
                 ${renderMetricsHTML(item)}
                 <div class="instance-meta tabular">
