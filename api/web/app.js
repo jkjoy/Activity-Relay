@@ -132,6 +132,15 @@
       </div>`;
   }
 
+  function renderInstanceTitle(item) {
+    const hasName = item.nodeName && item.nodeName.trim() && item.nodeName.trim().toLowerCase() !== item.domain.toLowerCase();
+    const href = domainHref(item.domain);
+    if (hasName) {
+      return `<a class="domain-link" href="${href}" target="_blank" rel="noopener noreferrer"><span>${escapeHTML(item.nodeName.trim())}</span><span class="domain-sub mono">${escapeHTML(item.domain)}</span></a>`;
+    }
+    return `<a class="domain-link mono" href="${href}" target="_blank" rel="noopener noreferrer">${escapeHTML(item.domain)}</a>`;
+  }
+
   function renderVersionChip(item) {
     const label = formatSoftware(item.software, item.softwareVersion);
     if (!label) return '';
@@ -230,9 +239,6 @@
         const limitedBadge = item.limited
           ? '<span class="badge badge-indigo">限制转发</span>'
           : '';
-        const nodeNameHTML = item.nodeName && item.nodeName.toLowerCase() !== item.domain.toLowerCase()
-          ? `<span class="node-name">${escapeHTML(item.nodeName)}</span>`
-          : '';
         const checkedInfo = item.lastSuccessAt
           ? '最近正常通信：' + escapeHTML(formatTime(item.lastSuccessAt))
           : (item.lastCheckedAt ? '最近检测：' + escapeHTML(formatTime(item.lastCheckedAt)) : '等待首次通信或检测');
@@ -242,8 +248,7 @@
             <div class="instance-main">
               <div class="instance-info">
                 <div class="instance-title-line">
-                  <a class="domain-link mono" href="${domainHref(item.domain)}" target="_blank" rel="noopener noreferrer">${escapeHTML(item.domain)}</a>
-                  ${nodeNameHTML}
+                  ${renderInstanceTitle(item)}
                   ${statusBadge}
                   ${limitedBadge}
                 </div>
@@ -279,7 +284,7 @@
           <div class="instance-main">
             <div class="instance-info">
               <div class="instance-title-line">
-                <a class="domain-link mono" href="${domainHref(item.domain)}" target="_blank" rel="noopener noreferrer">${escapeHTML(item.domain)}</a>
+                ${renderInstanceTitle(item)}
                 <span class="badge badge-amber"><span class="dot dot-amber"></span>已失联 · 失败 ${escapeHTML(item.failCount || 1)} 次</span>
               </div>
               ${renderMetricsHTML(item)}
