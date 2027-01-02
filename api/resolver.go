@@ -445,6 +445,7 @@ func removeDomain(domain string, sendReject bool) bool {
 		"relay:pending:"+domain,
 		"relay:health:"+domain,
 		"relay:statistics:"+domain,
+		"relay:favicon:"+domain,
 	).Result()
 	if delCount > 0 {
 		removed = true

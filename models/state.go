@@ -269,6 +269,7 @@ func (config *RelayState) DelSubscriber(domain string) {
 	config.RedisClient.Del(context.TODO(), "relay:pending:"+domain).Result()
 	config.RedisClient.Del(context.TODO(), "relay:health:"+domain).Result()
 	config.RedisClient.Del(context.TODO(), "relay:statistics:"+domain).Result()
+	config.RedisClient.Del(context.TODO(), "relay:favicon:"+domain).Result()
 
 	config.refresh()
 }
@@ -315,6 +316,7 @@ func (config *RelayState) DelFollower(domain string) {
 	config.RedisClient.Del(context.TODO(), "relay:pending:"+domain).Result()
 	config.RedisClient.Del(context.TODO(), "relay:health:"+domain).Result()
 	config.RedisClient.Del(context.TODO(), "relay:statistics:"+domain).Result()
+	config.RedisClient.Del(context.TODO(), "relay:favicon:"+domain).Result()
 
 	config.refresh()
 }

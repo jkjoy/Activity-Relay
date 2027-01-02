@@ -21,6 +21,7 @@ type InstanceMeta struct {
 	Software        string `json:"software,omitempty"`
 	SoftwareVersion string `json:"softwareVersion,omitempty"`
 	NodeName        string `json:"nodeName,omitempty"`
+	IconURL         string `json:"iconUrl,omitempty"`
 	UserCount       *int64 `json:"userCount,omitempty"`
 	PostCount       *int64 `json:"postCount,omitempty"`
 	PeerCount       *int64 `json:"peerCount,omitempty"`
@@ -39,6 +40,8 @@ type InstanceHealth struct {
 	Software        string `json:"software,omitempty"`
 	SoftwareVersion string `json:"softwareVersion,omitempty"`
 	NodeName        string `json:"nodeName,omitempty"`
+	IconURL         string `json:"iconUrl,omitempty"`
+	HasFavicon      bool   `json:"hasFavicon,omitempty"`
 	UserCount       *int64 `json:"userCount,omitempty"`
 	PostCount       *int64 `json:"postCount,omitempty"`
 	PeerCount       *int64 `json:"peerCount,omitempty"`
@@ -163,6 +166,9 @@ func SaveInstanceMeta(redisClient *redis.Client, domain string, meta *InstanceMe
 	if n := strings.TrimSpace(meta.NodeName); n != "" {
 		fields["node_name"] = truncateString(n, 120)
 	}
+	if icon := strings.TrimSpace(meta.IconURL); icon != "" {
+		fields["icon_url"] = truncateString(icon, 512)
+	}
 	if meta.UserCount != nil && *meta.UserCount >= 0 {
 		fields["user_count"] = strconv.FormatInt(*meta.UserCount, 10)
 	}
@@ -176,6 +182,40 @@ func SaveInstanceMeta(redisClient *redis.Client, domain string, meta *InstanceMe
 		return nil
 	}
 	return redisClient.HSet(context.TODO(), "relay:health:"+domain, fields).Err()
+}
+
+// SaveInstanceFavicon caches a discovered favicon binary and content type in Redis.
+func SaveInstanceFavicon(redisClient *redis.Client, domain string, contentType string, data []byte) error {
+	if redisClient == nil || domain == "" || len(data) == 0 {
+		return nil
+	}
+	ctx := context.TODO()
+	key := "relay:favicon:" + domain
+	pipe := redisClient.Pipeline()
+	pipe.HSet(ctx, key, "content_type", strings.TrimSpace(contentType), "data", data)
+	pipe.Expire(ctx, key, 24*time.Hour)
+	_, err := pipe.Exec(ctx)
+	return err
+}
+
+// LoadInstanceFavicon retrieves a cached favicon binary and content type from Redis.
+func LoadInstanceFavicon(redisClient *redis.Client, domain string) (contentType string, data []byte, found bool) {
+	if redisClient == nil || domain == "" {
+		return "", nil, false
+	}
+	ctx := context.TODO()
+	key := "relay:favicon:" + domain
+	pipe := redisClient.Pipeline()
+	ctCmd := pipe.HGet(ctx, key, "content_type")
+	dataCmd := pipe.HGet(ctx, key, "data")
+	_, _ = pipe.Exec(ctx)
+
+	ct, err1 := ctCmd.Result()
+	raw, err2 := dataCmd.Bytes()
+	if err1 != nil || err2 != nil || len(raw) == 0 {
+		return "", nil, false
+	}
+	return ct, raw, true
 }
 
 func parseOptionalInt64(raw string) *int64 {
@@ -200,11 +240,13 @@ func LoadInstanceHealthMap(redisClient *redis.Client, domains []string) (map[str
 	pipe := redisClient.Pipeline()
 	healthCmds := make([]*redis.SliceCmd, len(domains))
 	statCmds := make([]*redis.StringCmd, len(domains))
+	favCmds := make([]*redis.IntCmd, len(domains))
 	for i, domain := range domains {
 		healthCmds[i] = pipe.HMGet(context.TODO(), "relay:health:"+domain,
 			"status", "fail_count", "last_error", "first_failed_at", "last_failed_at", "last_success_at", "last_checked_at",
-			"software", "software_version", "node_name", "user_count", "post_count", "peer_count")
+			"software", "software_version", "node_name", "icon_url", "user_count", "post_count", "peer_count")
 		statCmds[i] = pipe.HGet(context.TODO(), "relay:statistics:"+domain, "last_error")
+		favCmds[i] = pipe.Exists(context.TODO(), "relay:favicon:"+domain)
 	}
 	_, _ = pipe.Exec(context.TODO())
 
@@ -225,6 +267,7 @@ func LoadInstanceHealthMap(redisClient *redis.Client, domains []string) (map[str
 		lastFailedAt, _ := strconv.ParseInt(sliceStringValue(values, 4), 10, 64)
 		lastSuccessAt, _ := strconv.ParseInt(sliceStringValue(values, 5), 10, 64)
 		lastCheckedAt, _ := strconv.ParseInt(sliceStringValue(values, 6), 10, 64)
+		favExists, _ := favCmds[i].Result()
 
 		result[domain] = InstanceHealth{
 			Domain:          domain,
@@ -238,9 +281,11 @@ func LoadInstanceHealthMap(redisClient *redis.Client, domains []string) (map[str
 			Software:        sliceStringValue(values, 7),
 			SoftwareVersion: sliceStringValue(values, 8),
 			NodeName:        sliceStringValue(values, 9),
-			UserCount:       parseOptionalInt64(sliceStringValue(values, 10)),
-			PostCount:       parseOptionalInt64(sliceStringValue(values, 11)),
-			PeerCount:       parseOptionalInt64(sliceStringValue(values, 12)),
+			IconURL:         sliceStringValue(values, 10),
+			HasFavicon:      favExists > 0,
+			UserCount:       parseOptionalInt64(sliceStringValue(values, 11)),
+			PostCount:       parseOptionalInt64(sliceStringValue(values, 12)),
+			PeerCount:       parseOptionalInt64(sliceStringValue(values, 13)),
 		}
 	}
 

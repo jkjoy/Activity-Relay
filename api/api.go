@@ -82,8 +82,9 @@ func handlersRegister() {
 		handleInbox(w, r, decodeActivity)
 	})
 
-	// Public status API & isolated public assets
+	// Public status API, cached favicon proxy & isolated public assets
 	http.HandleFunc("/api/public/status", handlePublicStatus)
+	http.HandleFunc("/api/public/favicon", handlePublicFavicon)
 	http.Handle("/assets/", handleWebAssets())
 
 	// Root router handles public frontend (/) and hidden admin path (<ADMIN_PATH>)

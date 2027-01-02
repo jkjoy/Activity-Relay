@@ -56,6 +56,8 @@ type FederatedInstanceView struct {
 	Software        string `json:"software,omitempty"`
 	SoftwareVersion string `json:"softwareVersion,omitempty"`
 	NodeName        string `json:"nodeName,omitempty"`
+	IconURL         string `json:"iconUrl,omitempty"`
+	HasFavicon      bool   `json:"hasFavicon,omitempty"`
 	UserCount       *int64 `json:"userCount,omitempty"`
 	PostCount       *int64 `json:"postCount,omitempty"`
 	PeerCount       *int64 `json:"peerCount,omitempty"`
@@ -609,6 +611,8 @@ func buildFederatedLists(includeInternal bool) (joined []FederatedInstanceView, 
 			item.Software = h.Software
 			item.SoftwareVersion = h.SoftwareVersion
 			item.NodeName = h.NodeName
+			item.IconURL = h.IconURL
+			item.HasFavicon = h.HasFavicon
 			item.UserCount = h.UserCount
 			item.PostCount = h.PostCount
 			item.PeerCount = h.PeerCount
@@ -667,6 +671,36 @@ func handlePublicStatus(w http.ResponseWriter, r *http.Request) {
 		GeneratedAt: time.Now().Unix(),
 	}
 	writeJSON(w, http.StatusOK, resp)
+}
+
+func handlePublicFavicon(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	domain := models.NormalizeDomain(r.URL.Query().Get("domain"))
+	if domain == "" || RelayState == nil || RelayState.RedisClient == nil {
+		http.NotFound(w, r)
+		return
+	}
+	// Only serve favicons for domains currently joined to this relay (never an open proxy).
+	if RelayState.SelectSubscriber(domain) == nil && RelayState.SelectFollower(domain) == nil {
+		http.NotFound(w, r)
+		return
+	}
+	ct, data, found := models.LoadInstanceFavicon(RelayState.RedisClient, domain)
+	if !found {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", ct)
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Cache-Control", "public, max-age=3600")
+	w.WriteHeader(http.StatusOK)
+	if r.Method == http.MethodGet {
+		_, _ = w.Write(data)
+	}
 }
 
 func handleAdminAuthStatus(w http.ResponseWriter, r *http.Request) {

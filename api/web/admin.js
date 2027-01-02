@@ -86,9 +86,16 @@
     const clean = String(item.domain || '').trim();
     const labelSource = (item.nodeName && item.nodeName.trim()) || clean || '?';
     const initial = Array.from(labelSource)[0] || '?';
-    const validHost = /^[a-zA-Z0-9._:-]+$/.test(clean);
-    const imgHTML = validHost
-      ? `<img src="https://${clean}/favicon.ico" alt="" loading="lazy" referrerpolicy="no-referrer" onload="this.classList.add('loaded')" onerror="this.remove()">`
+    let src = '';
+    if (item.hasFavicon && clean) {
+      src = `/api/public/favicon?domain=${encodeURIComponent(clean)}&v=${encodeURIComponent(String(item.lastCheckedAt || 1))}`;
+    } else if (item.iconUrl && /^https?:\/\//i.test(item.iconUrl)) {
+      src = item.iconUrl;
+    } else if (/^[a-zA-Z0-9._:-]+$/.test(clean)) {
+      src = `https://${clean}/favicon.ico`;
+    }
+    const imgHTML = src
+      ? `<img src="${escapeHTML(src)}" alt="" loading="lazy" referrerpolicy="no-referrer" onload="this.classList.add('loaded')" onerror="this.remove()">`
       : '';
     return `<span class="site-favicon" aria-hidden="true"><span class="site-favicon-fallback">${escapeHTML(initial)}</span>${imgHTML}</span>`;
   }

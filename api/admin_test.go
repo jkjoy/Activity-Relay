@@ -425,7 +425,19 @@ func TestProbeInstanceMetadataMastodonAndMisskey(t *testing.T) {
 		}
 	})
 
-	t.Run("Misskey NodeInfo + POST /api/stats", func(t *testing.T) {
+	t.Run("Misskey NodeInfo + POST /api/stats + POST /api/meta custom iconUrl", func(t *testing.T) {
+		// Minimal valid 1x1 PNG bytes
+		pngBytes := []byte{
+			0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
+			0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
+			0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+			0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4,
+			0x89, 0x00, 0x00, 0x00, 0x0A, 0x49, 0x44, 0x41,
+			0x54, 0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00,
+			0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00,
+			0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE,
+			0x42, 0x60, 0x82,
+		}
 		var srv *httptest.Server
 		srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			switch {
@@ -435,6 +447,11 @@ func TestProbeInstanceMetadataMastodonAndMisskey(t *testing.T) {
 				_, _ = w.Write([]byte(`{"software":{"name":"misskey","version":"2025.3.0"},"usage":{"users":{"total":88},"localPosts":4500},"metadata":{"nodeName":"Misskey Hub"}}`))
 			case r.URL.Path == "/api/stats" && r.Method == http.MethodPost:
 				_, _ = w.Write([]byte(`{"instances":890,"originalUsersCount":88,"originalNotesCount":4500}`))
+			case r.URL.Path == "/api/meta" && r.Method == http.MethodPost:
+				_, _ = w.Write([]byte(`{"name":"Misskey Hub","iconUrl":"/custom/brand-icon.png"}`))
+			case r.URL.Path == "/custom/brand-icon.png":
+				w.Header().Set("Content-Type", "image/png")
+				_, _ = w.Write(pngBytes)
 			default:
 				http.NotFound(w, r)
 			}
@@ -443,12 +460,66 @@ func TestProbeInstanceMetadataMastodonAndMisskey(t *testing.T) {
 		healthCheckClient = srv.Client()
 
 		u, _ := url.Parse(srv.URL)
+		RelayState.AddSubscriber(models.Subscriber{Domain: u.Host, InboxURL: srv.URL + "/inbox"})
+		t.Cleanup(func() { RelayState.DelSubscriber(u.Host) })
+
 		ok, errMsg, meta := probeInstance(context.Background(), u.Host, "")
 		if !ok || errMsg != "" || meta == nil {
 			t.Fatalf("expected reachable misskey meta, ok=%v err=%q meta=%+v", ok, errMsg, meta)
 		}
 		if meta.Software != "misskey" || meta.SoftwareVersion != "2025.3.0" || meta.PeerCount == nil || *meta.PeerCount != 890 {
 			t.Fatalf("unexpected misskey meta: %+v", meta)
+		}
+		if meta.IconURL != srv.URL+"/custom/brand-icon.png" {
+			t.Fatalf("expected custom iconUrl %q, got %q", srv.URL+"/custom/brand-icon.png", meta.IconURL)
+		}
+
+		// Verify cached favicon is served safely via /api/public/favicon
+		favRec := httptest.NewRecorder()
+		handlePublicFavicon(favRec, httptest.NewRequest(http.MethodGet, "/api/public/favicon?domain="+url.QueryEscape(u.Host), nil))
+		if favRec.Code != http.StatusOK || favRec.Header().Get("Content-Type") != "image/png" {
+			t.Fatalf("expected 200 image/png from /api/public/favicon, got %d %q", favRec.Code, favRec.Header().Get("Content-Type"))
+		}
+		if !strings.Contains(favRec.Header().Get("Content-Security-Policy"), "sandbox") {
+			t.Fatalf("expected CSP sandbox header on favicon response, got %q", favRec.Header().Get("Content-Security-Policy"))
+		}
+
+		// Verify non-subscribed domain is rejected with 404 (no open proxy)
+		unsubRec := httptest.NewRecorder()
+		handlePublicFavicon(unsubRec, httptest.NewRequest(http.MethodGet, "/api/public/favicon?domain=unsubscribed.example", nil))
+		if unsubRec.Code != http.StatusNotFound {
+			t.Fatalf("expected 404 for unsubscribed domain favicon, got %d", unsubRec.Code)
+		}
+	})
+
+	t.Run("Custom HTML <link rel=icon> favicon discovery", func(t *testing.T) {
+		svgIcon := []byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" fill="#007aff"/></svg>`)
+		var srv *httptest.Server
+		srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/.well-known/nodeinfo":
+				_, _ = w.Write([]byte(`{"links":[]}`))
+			case "/":
+				w.Header().Set("Content-Type", "text/html")
+				_, _ = w.Write([]byte(`<!doctype html><html><head><link rel="shortcut icon" href="/assets/custom-logo.svg"></head><body>hi</body></html>`))
+			case "/assets/custom-logo.svg":
+				w.Header().Set("Content-Type", "image/svg+xml")
+				_, _ = w.Write(svgIcon)
+			default:
+				http.NotFound(w, r)
+			}
+		}))
+		defer srv.Close()
+		healthCheckClient = srv.Client()
+
+		u, _ := url.Parse(srv.URL)
+		ok, _, meta := probeInstance(context.Background(), u.Host, "")
+		if !ok || meta == nil || meta.IconURL != srv.URL+"/assets/custom-logo.svg" {
+			t.Fatalf("expected custom HTML link favicon, got ok=%v meta=%+v", ok, meta)
+		}
+		ct, data, found := models.LoadInstanceFavicon(RelayState.RedisClient, u.Host)
+		if !found || ct != "image/svg+xml" || len(data) == 0 {
+			t.Fatalf("expected cached svg favicon, found=%v ct=%q len=%d", found, ct, len(data))
 		}
 	})
 }
