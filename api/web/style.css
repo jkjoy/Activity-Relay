@@ -694,7 +694,7 @@ select.input option {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-size: 0.78rem;
+  font-size: 0.79rem;
   padding: 3px 9px;
   border-radius: 7px;
   background: var(--glass-sub);
@@ -702,9 +702,27 @@ select.input option {
   color: var(--text-secondary);
 }
 
+.metric-chip svg {
+  width: 13.5px;
+  height: 13.5px;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
 .metric-chip strong {
   color: var(--text);
   font-weight: 600;
+}
+
+.badge-icon-only {
+  padding: 3px 7px;
+  min-height: 22px;
+}
+
+.badge svg {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
 }
 
 .node-name {

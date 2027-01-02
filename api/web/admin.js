@@ -10,10 +10,32 @@
     modalCallback: null,
   };
 
+  const ICONS = {
+    users: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>',
+    posts: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>',
+    peers: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>',
+    inbox: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg>',
+    actor: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></svg>',
+    both: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>',
+    server: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="7" rx="2"/><rect x="2" y="14" width="20" height="7" rx="2"/><line x1="6" y1="6.5" x2="6.01" y2="6.5"/><line x1="6" y1="17.5" x2="6.01" y2="17.5"/></svg>',
+    mastodon: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M21.33 8.56c0-4.57-2.99-5.9-2.99-5.9-1.51-.69-4.1-.98-6.79-1h-.07c-2.69.02-5.28.31-6.79 1 0 0-2.99 1.33-2.99 5.9 0 1.04-.02 2.29.01 3.61.11 4.46.81 8.85 4.91 9.93 1.89.5 3.51.6 4.82.53 2.37-.13 3.7-.85 3.7-.85l-.08-1.72s-1.69.53-3.59.47c-1.88-.06-3.87-.2-4.17-2.51-.03-.21-.04-.43-.04-.66 0 0 1.85.45 4.19.56 1.43.07 2.77-.08 4.14-.25 2.61-.31 4.89-1.92 5.18-3.39.45-2.32.41-5.67.41-5.67zm-3.54 5.84h-2.16V9.11c0-1.11-.47-1.68-1.4-1.68-1.03 0-1.55.67-1.55 1.99v2.89h-2.14V9.42c0-1.32-.52-1.99-1.55-1.99-.93 0-1.4.57-1.4 1.68v5.29H5.53V8.95c0-1.11.28-2 .85-2.66.59-.66 1.36-.99 2.32-.99 1.11 0 1.95.43 2.51 1.28l.54.91.54-.91c.56-.85 1.4-1.28 2.51-1.28.96 0 1.73.33 2.32.99.57.66.85 1.55.85 2.66v5.45z"/></svg>',
+    misskey: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M5.4 4.2a2.6 2.6 0 0 0-3.2 2.5v10.6a2.6 2.6 0 0 0 5.2 0v-4.8l2.7 2.9a2.5 2.5 0 0 0 3.8 0l2.7-2.9v4.8a2.6 2.6 0 0 0 5.2 0V6.7a2.6 2.6 0 0 0-4.5-1.8L12 10.6 6.7 4.9a2.6 2.6 0 0 0-1.3-.7z"/></svg>',
+    pleroma: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M5 3h4v18H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zm10 0h4a2 2 0 0 1 2 2v6h-6V3zm0 12h6v4a2 2 0 0 1-2 2h-4v-6z"/></svg>',
+    sun: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>',
+    moon: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>',
+  };
+
+  function updateThemeIcon(theme) {
+    const btn = document.getElementById('adminThemeToggle');
+    if (btn) btn.innerHTML = theme === 'dark' ? ICONS.sun : ICONS.moon;
+  }
+
   function initTheme() {
     const saved = localStorage.getItem('relay_theme');
     const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
-    document.documentElement.setAttribute('data-theme', saved || (prefersDark ? 'dark' : 'light'));
+    const theme = saved || (prefersDark ? 'dark' : 'light');
+    document.documentElement.setAttribute('data-theme', theme);
+    updateThemeIcon(theme);
   }
 
   function toggleTheme() {
@@ -21,6 +43,7 @@
     const next = current === 'dark' ? 'light' : 'dark';
     document.documentElement.setAttribute('data-theme', next);
     localStorage.setItem('relay_theme', next);
+    updateThemeIcon(next);
   }
 
   function escapeHTML(str) {
@@ -49,11 +72,22 @@
     });
   }
 
-  function protocolLabel(p) {
-    if (p === 'subscriber') return 'Mastodon / Inbox';
-    if (p === 'follower') return 'LitePub / Actor';
-    if (p === 'both') return '双协议订阅';
-    return 'ActivityPub';
+  function renderProtocolBadge(p) {
+    if (p === 'follower') {
+      return `<span class="badge badge-muted badge-icon-only" title="实例类型：LitePub / Actor 互关订阅" aria-label="LitePub Actor 订阅">${ICONS.actor}</span>`;
+    }
+    if (p === 'both') {
+      return `<span class="badge badge-muted badge-icon-only" title="实例类型：双协议订阅 (Inbox + Actor)" aria-label="双协议订阅">${ICONS.both}</span>`;
+    }
+    return `<span class="badge badge-muted badge-icon-only" title="实例类型：Mastodon / Misskey (Inbox 订阅)" aria-label="Mastodon Inbox 订阅">${ICONS.inbox}</span>`;
+  }
+
+  function softwareIcon(software) {
+    const s = String(software || '').toLowerCase();
+    if (s.includes('mastodon') || s.includes('glitch') || s.includes('hometown')) return ICONS.mastodon;
+    if (s.includes('misskey') || s.includes('sharkey') || s.includes('firefish') || s.includes('calckey') || s.includes('iceshrimp')) return ICONS.misskey;
+    if (s.includes('pleroma') || s.includes('akkoma')) return ICONS.pleroma;
+    return ICONS.server;
   }
 
   function formatSoftware(software, version) {
@@ -92,16 +126,16 @@
     if (!hasAny) return '';
     return `
       <div class="instance-stats tabular">
-        <span class="metric-chip">用户 <strong>${escapeHTML(formatCount(item.userCount))}</strong></span>
-        <span class="metric-chip">消息 <strong>${escapeHTML(formatCount(item.postCount))}</strong></span>
-        <span class="metric-chip">互联 <strong>${escapeHTML(formatCount(item.peerCount))}</strong></span>
+        <span class="metric-chip" title="实例用户数" aria-label="实例用户数">${ICONS.users}<strong>${escapeHTML(formatCount(item.userCount))}</strong></span>
+        <span class="metric-chip" title="实例消息数" aria-label="实例消息数">${ICONS.posts}<strong>${escapeHTML(formatCount(item.postCount))}</strong></span>
+        <span class="metric-chip" title="实例互联数" aria-label="实例互联数">${ICONS.peers}<strong>${escapeHTML(formatCount(item.peerCount))}</strong></span>
       </div>`;
   }
 
   function renderVersionBadge(item) {
     const label = formatSoftware(item.software, item.softwareVersion);
     if (!label) return '';
-    return `<span class="badge badge-blue mono">${escapeHTML(label)}</span>`;
+    return `<span class="badge badge-blue mono" title="实例程序与版本：${escapeHTML(label)}">${softwareIcon(item.software)}<span>${escapeHTML(label)}</span></span>`;
   }
 
   function showToast(msg, type = 'default') {
@@ -263,7 +297,7 @@
                   ${nodeNameHTML}
                   ${statusBadge}
                   ${renderVersionBadge(item)}
-                  <span class="badge badge-muted">${escapeHTML(protocolLabel(item.protocol))}</span>
+                  ${renderProtocolBadge(item.protocol)}
                   ${limitedBadge}
                 </div>
                 ${renderMetricsHTML(item)}
@@ -382,7 +416,7 @@
                   <a class="domain-link mono" href="${domainHref(item.domain)}" target="_blank" rel="noopener noreferrer">${escapeHTML(item.domain)}</a>
                   <span class="badge badge-amber"><span class="dot dot-amber"></span>连续失败 ${escapeHTML(item.failCount || 1)} 次</span>
                   ${renderVersionBadge(item)}
-                  <span class="badge badge-muted">${escapeHTML(protocolLabel(item.protocol))}</span>
+                  ${renderProtocolBadge(item.protocol)}
                 </div>
                 ${renderMetricsHTML(item)}
                 <div class="instance-meta tabular">
