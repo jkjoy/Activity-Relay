@@ -103,7 +103,7 @@ func TestPublicStatusAndHiddenFrontendEntry(t *testing.T) {
 	// Verify public HTML page contains federation lists and NO admin entry link
 	pageRec := httptest.NewRecorder()
 	handleRootRouter(pageRec, httptest.NewRequest(http.MethodGet, "/", nil))
-	if pageRec.Code != http.StatusOK || !bytes.Contains(pageRec.Body.Bytes(), []byte("已加入中继")) {
+	if pageRec.Code != http.StatusOK || !bytes.Contains(pageRec.Body.Bytes(), []byte("已加入")) || !bytes.Contains(pageRec.Body.Bytes(), []byte("已失联")) || !bytes.Contains(pageRec.Body.Bytes(), []byte("已禁止")) {
 		t.Fatalf("unexpected public page response: code=%d", pageRec.Code)
 	}
 	if bytes.Contains(pageRec.Body.Bytes(), []byte("/admin")) || bytes.Contains(pageRec.Body.Bytes(), []byte("管理面板")) {
