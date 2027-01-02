@@ -167,9 +167,11 @@
   }
 
   function renderVersionChip(item) {
-    const label = formatSoftware(item.software, item.softwareVersion);
-    if (!label) return '';
-    return `<span class="metric-chip metric-chip-blue mono" title="实例程序与版本：${escapeHTML(label)}">${softwareIcon(item.software)}<span>${escapeHTML(label)}</span></span>`;
+    const fullLabel = formatSoftware(item.software, item.softwareVersion);
+    if (!fullLabel) return '';
+    const ver = String(item.softwareVersion || '').trim();
+    const display = ver || fullLabel;
+    return `<span class="metric-chip metric-chip-blue mono" title="实例程序与版本：${escapeHTML(fullLabel)}" aria-label="${escapeHTML(fullLabel)}">${softwareIcon(item.software)}<span>${escapeHTML(display)}</span></span>`;
   }
 
   function showToast(msg, type = 'default') {
