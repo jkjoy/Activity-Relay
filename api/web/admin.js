@@ -184,20 +184,6 @@
     document.querySelectorAll('.tab-btn').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.tab === tab);
     });
-    const kpiMap = {
-      joined: 'kpiJoined',
-      unreachable: 'kpiUnreachable',
-      blocked: 'kpiBlocked',
-      pending: 'kpiPending',
-      settings: 'kpiLimited',
-    };
-    Object.values(kpiMap).forEach((id) => {
-      const el = document.getElementById(id);
-      if (el) el.classList.remove('is-active');
-    });
-    const activeKpi = document.getElementById(kpiMap[tab]);
-    if (activeKpi) activeKpi.classList.add('is-active');
-
     document.getElementById('adminSearchWrap').classList.toggle('hidden', tab === 'settings');
     renderTab();
   }
@@ -219,12 +205,6 @@
     }
 
     const s = d.stats || {};
-    document.getElementById('valJoined').textContent = String(s.joined || 0);
-    document.getElementById('valUnreachable').textContent = String(s.unreachable || 0);
-    document.getElementById('valBlocked').textContent = String(s.blocked || 0);
-    document.getElementById('valPending').textContent = String(s.pending || 0);
-    document.getElementById('valLimited').textContent = String(s.limited || 0);
-
     document.getElementById('admTabJoined').textContent = String(s.joined || 0);
     document.getElementById('admTabUnreachable').textContent = String(s.unreachable || 0);
     document.getElementById('admTabBlocked').textContent = String(s.blocked || 0);
@@ -925,10 +905,6 @@
 
   document.querySelectorAll('.tab-btn').forEach((btn) => {
     btn.addEventListener('click', () => setTab(btn.dataset.tab));
-  });
-
-  document.querySelectorAll('[data-admin-jump]').forEach((card) => {
-    card.addEventListener('click', () => setTab(card.dataset.adminJump));
   });
 
   document.getElementById('adminSearchInput').addEventListener('input', (e) => {

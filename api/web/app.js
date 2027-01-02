@@ -119,17 +119,6 @@
       btn.classList.toggle('active', active);
       btn.setAttribute('aria-selected', String(active));
     });
-    ['statCardJoined', 'statCardUnreachable', 'statCardBlocked'].forEach((id) => {
-      const el = document.getElementById(id);
-      if (el) el.classList.remove('is-active');
-    });
-    const map = {
-      joined: 'statCardJoined',
-      unreachable: 'statCardUnreachable',
-      blocked: 'statCardBlocked',
-    };
-    const activeStat = document.getElementById(map[tab]);
-    if (activeStat) activeStat.classList.add('is-active');
     renderList();
   }
 
@@ -165,11 +154,6 @@
     }
 
     const stats = data.stats || {};
-    document.getElementById('statTotal').textContent = String(stats.totalJoined || 0);
-    document.getElementById('statJoined').textContent = String(stats.joined || 0);
-    document.getElementById('statUnreachable').textContent = String(stats.unreachable || 0);
-    document.getElementById('statBlocked').textContent = String(stats.blocked || 0);
-
     document.getElementById('tabCountJoined').textContent = String(stats.joined || 0);
     document.getElementById('tabCountUnreachable').textContent = String(stats.unreachable || 0);
     document.getElementById('tabCountBlocked').textContent = String(stats.blocked || 0);
@@ -339,10 +323,6 @@
 
   document.querySelectorAll('.tab-btn').forEach((btn) => {
     btn.addEventListener('click', () => setTab(btn.dataset.tab));
-  });
-
-  document.querySelectorAll('[data-tab-jump]').forEach((card) => {
-    card.addEventListener('click', () => setTab(card.dataset.tabJump));
   });
 
   document.querySelectorAll('[data-copy]').forEach((btn) => {

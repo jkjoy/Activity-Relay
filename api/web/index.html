@@ -80,37 +80,21 @@
       </div>
     </section>
 
-    <section class="stats-grid" aria-label="中继统计概览">
-      <button class="stat-card" type="button" data-tab-jump="joined">
-        <span class="stat-label"><span class="dot dot-blue"></span>总计已加入</span>
-        <span class="stat-value tabular" id="statTotal">0</span>
-      </button>
-      <button class="stat-card is-active" type="button" data-tab-jump="joined" id="statCardJoined">
-        <span class="stat-label"><span class="dot dot-green"></span>正常在线联邦</span>
-        <span class="stat-value tabular" id="statJoined">0</span>
-      </button>
-      <button class="stat-card" type="button" data-tab-jump="unreachable" id="statCardUnreachable">
-        <span class="stat-label"><span class="dot dot-amber"></span>已失联联邦</span>
-        <span class="stat-value tabular" id="statUnreachable">0</span>
-      </button>
-      <button class="stat-card" type="button" data-tab-jump="blocked" id="statCardBlocked">
-        <span class="stat-label"><span class="dot dot-red"></span>已拉黑联邦</span>
-        <span class="stat-value tabular" id="statBlocked">0</span>
-      </button>
-    </section>
-
     <main class="card panel-card">
       <div class="panel-header">
         <div class="tabs" role="tablist">
           <button class="tab-btn active" type="button" role="tab" data-tab="joined" aria-selected="true">
+            <span class="dot dot-green"></span>
             <span>已加入中继</span>
             <span class="tab-count count-green tabular" id="tabCountJoined">0</span>
           </button>
           <button class="tab-btn" type="button" role="tab" data-tab="unreachable" aria-selected="false">
+            <span class="dot dot-amber"></span>
             <span>已失联联邦</span>
             <span class="tab-count count-amber tabular" id="tabCountUnreachable">0</span>
           </button>
           <button class="tab-btn" type="button" role="tab" data-tab="blocked" aria-selected="false">
+            <span class="dot dot-red"></span>
             <span>已拉黑联邦</span>
             <span class="tab-count count-red tabular" id="tabCountBlocked">0</span>
           </button>
