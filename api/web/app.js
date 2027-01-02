@@ -68,14 +68,25 @@
     });
   }
 
-  function renderProtocolChip(p) {
+  function renderProtocolBadge(p) {
     if (p === 'follower') {
-      return `<span class="metric-chip" title="实例类型：LitePub / Actor 互关订阅" aria-label="LitePub Actor 订阅">${ICONS.actor}</span>`;
+      return `<span class="badge badge-muted badge-icon-only" title="实例类型：LitePub / Actor 互关订阅" aria-label="LitePub Actor 订阅">${ICONS.actor}</span>`;
     }
     if (p === 'both') {
-      return `<span class="metric-chip" title="实例类型：双协议订阅 (Inbox + Actor)" aria-label="双协议订阅">${ICONS.both}</span>`;
+      return `<span class="badge badge-muted badge-icon-only" title="实例类型：双协议订阅 (Inbox + Actor)" aria-label="双协议订阅">${ICONS.both}</span>`;
     }
-    return `<span class="metric-chip" title="实例类型：Mastodon / Misskey (Inbox 订阅)" aria-label="Mastodon Inbox 订阅">${ICONS.inbox}</span>`;
+    return `<span class="badge badge-muted badge-icon-only" title="实例类型：Mastodon / Misskey (Inbox 订阅)" aria-label="Mastodon Inbox 订阅">${ICONS.inbox}</span>`;
+  }
+
+  function renderFavicon(item) {
+    const clean = String(item.domain || '').trim();
+    const labelSource = (item.nodeName && item.nodeName.trim()) || clean || '?';
+    const initial = Array.from(labelSource)[0] || '?';
+    const validHost = /^[a-zA-Z0-9._:-]+$/.test(clean);
+    const imgHTML = validHost
+      ? `<img src="https://${clean}/favicon.ico" alt="" loading="lazy" referrerpolicy="no-referrer" onload="this.classList.add('loaded')" onerror="this.remove()">`
+      : '';
+    return `<span class="site-favicon" aria-hidden="true"><span class="site-favicon-fallback">${escapeHTML(initial)}</span>${imgHTML}</span>`;
   }
 
   function softwareIcon(software) {
@@ -119,6 +130,8 @@
     const hasAny = item.userCount !== undefined && item.userCount !== null ||
       item.postCount !== undefined && item.postCount !== null ||
       item.peerCount !== undefined && item.peerCount !== null;
+    const versionHTML = renderVersionChip(item);
+    if (!hasAny && !versionHTML) return '';
     const statsChips = hasAny
       ? `<span class="metric-chip" title="实例用户数" aria-label="实例用户数">${ICONS.users}<strong>${escapeHTML(formatCount(item.userCount))}</strong></span>
         <span class="metric-chip" title="实例消息数" aria-label="实例消息数">${ICONS.posts}<strong>${escapeHTML(formatCount(item.postCount))}</strong></span>
@@ -127,18 +140,19 @@
     return `
       <div class="instance-stats tabular">
         ${statsChips}
-        ${renderVersionChip(item)}
-        ${renderProtocolChip(item.protocol)}
+        ${versionHTML}
       </div>`;
   }
 
   function renderInstanceTitle(item) {
     const hasName = item.nodeName && item.nodeName.trim() && item.nodeName.trim().toLowerCase() !== item.domain.toLowerCase();
     const href = domainHref(item.domain);
+    const favicon = renderFavicon(item);
+    const protocol = renderProtocolBadge(item.protocol);
     if (hasName) {
-      return `<a class="domain-link" href="${href}" target="_blank" rel="noopener noreferrer"><span>${escapeHTML(item.nodeName.trim())}</span><span class="domain-sub mono">${escapeHTML(item.domain)}</span></a>`;
+      return `${favicon}<span class="node-name-title">${escapeHTML(item.nodeName.trim())}</span><a class="domain-link mono" href="${href}" target="_blank" rel="noopener noreferrer">${escapeHTML(item.domain)}</a>${protocol}`;
     }
-    return `<a class="domain-link mono" href="${href}" target="_blank" rel="noopener noreferrer">${escapeHTML(item.domain)}</a>`;
+    return `${favicon}<a class="domain-link is-primary mono" href="${href}" target="_blank" rel="noopener noreferrer">${escapeHTML(item.domain)}</a>${protocol}`;
   }
 
   function renderVersionChip(item) {
