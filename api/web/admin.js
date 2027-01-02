@@ -333,6 +333,7 @@
                 ${renderMetricsHTML(item)}
                 <div class="instance-meta tabular">
                   ${item.inboxUrl ? `<span class="mono">${escapeHTML(item.inboxUrl)}</span>` : ''}
+                  ${item.joinedAt ? `<span>加入时间：${escapeHTML(formatTime(item.joinedAt))}</span>` : ''}
                   <span>最近正常：${escapeHTML(formatTime(item.lastSuccessAt || item.lastCheckedAt))}</span>
                 </div>
               </div>
@@ -448,6 +449,7 @@
                 </div>
                 ${renderMetricsHTML(item)}
                 <div class="instance-meta tabular">
+                  ${item.joinedAt ? `<span>加入时间：${escapeHTML(formatTime(item.joinedAt))}</span>` : ''}
                   <span>首次异常：${escapeHTML(formatTime(item.firstFailedAt))}</span>
                   <span>最近失败：${escapeHTML(formatTime(item.lastFailedAt || item.lastCheckedAt))}</span>
                 </div>

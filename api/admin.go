@@ -53,6 +53,7 @@ type FederatedInstanceView struct {
 	LastFailedAt    int64  `json:"lastFailedAt,omitempty"`
 	LastSuccessAt   int64  `json:"lastSuccessAt,omitempty"`
 	LastCheckedAt   int64  `json:"lastCheckedAt,omitempty"`
+	JoinedAt        int64  `json:"joinedAt,omitempty"`
 	Software        string `json:"software,omitempty"`
 	SoftwareVersion string `json:"softwareVersion,omitempty"`
 	NodeName        string `json:"nodeName,omitempty"`
@@ -608,6 +609,7 @@ func buildFederatedLists(includeInternal bool) (joined []FederatedInstanceView, 
 			item.LastFailedAt = h.LastFailedAt
 			item.LastSuccessAt = h.LastSuccessAt
 			item.LastCheckedAt = h.LastCheckedAt
+			item.JoinedAt = h.JoinedAt
 			item.Software = h.Software
 			item.SoftwareVersion = h.SoftwareVersion
 			item.NodeName = h.NodeName

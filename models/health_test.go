@@ -101,6 +101,20 @@ func TestInstanceHealthTracking(t *testing.T) {
 	if h.UserCount == nil || *h.UserCount != 42 || h.PostCount == nil || *h.PostCount != 0 || h.PeerCount == nil || *h.PeerCount != 128 {
 		t.Fatalf("unexpected count metadata: %+v", h)
 	}
+
+	// Verify AddSubscriber records joined_at and LoadInstanceHealthMap reads it
+	relayState.AddSubscriber(Subscriber{
+		Domain:   "joined.example.org",
+		InboxURL: "https://joined.example.org/inbox",
+	})
+	<-ch
+	hm, err = LoadInstanceHealthMap(relayState.RedisClient, []string{"joined.example.org"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hm["joined.example.org"].JoinedAt == 0 {
+		t.Fatalf("expected non-zero JoinedAt for newly added subscriber, got %+v", hm["joined.example.org"])
+	}
 }
 
 func TestBlockedDomainWithMeta(t *testing.T) {

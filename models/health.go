@@ -37,6 +37,7 @@ type InstanceHealth struct {
 	LastFailedAt    int64  `json:"lastFailedAt,omitempty"`
 	LastSuccessAt   int64  `json:"lastSuccessAt,omitempty"`
 	LastCheckedAt   int64  `json:"lastCheckedAt,omitempty"`
+	JoinedAt        int64  `json:"joinedAt,omitempty"`
 	Software        string `json:"software,omitempty"`
 	SoftwareVersion string `json:"softwareVersion,omitempty"`
 	NodeName        string `json:"nodeName,omitempty"`
@@ -241,12 +242,16 @@ func LoadInstanceHealthMap(redisClient *redis.Client, domains []string) (map[str
 	healthCmds := make([]*redis.SliceCmd, len(domains))
 	statCmds := make([]*redis.StringCmd, len(domains))
 	favCmds := make([]*redis.IntCmd, len(domains))
+	subJoinCmds := make([]*redis.StringCmd, len(domains))
+	folJoinCmds := make([]*redis.StringCmd, len(domains))
 	for i, domain := range domains {
 		healthCmds[i] = pipe.HMGet(context.TODO(), "relay:health:"+domain,
 			"status", "fail_count", "last_error", "first_failed_at", "last_failed_at", "last_success_at", "last_checked_at",
 			"software", "software_version", "node_name", "icon_url", "user_count", "post_count", "peer_count")
 		statCmds[i] = pipe.HGet(context.TODO(), "relay:statistics:"+domain, "last_error")
 		favCmds[i] = pipe.Exists(context.TODO(), "relay:favicon:"+domain)
+		subJoinCmds[i] = pipe.HGet(context.TODO(), "relay:subscription:"+domain, "joined_at")
+		folJoinCmds[i] = pipe.HGet(context.TODO(), "relay:follower:"+domain, "joined_at")
 	}
 	_, _ = pipe.Exec(context.TODO())
 
@@ -268,6 +273,15 @@ func LoadInstanceHealthMap(redisClient *redis.Client, domains []string) (map[str
 		lastSuccessAt, _ := strconv.ParseInt(sliceStringValue(values, 5), 10, 64)
 		lastCheckedAt, _ := strconv.ParseInt(sliceStringValue(values, 6), 10, 64)
 		favExists, _ := favCmds[i].Result()
+		var joinedAt int64
+		if rawSubJoin, err := subJoinCmds[i].Result(); err == nil && rawSubJoin != "" {
+			joinedAt, _ = strconv.ParseInt(rawSubJoin, 10, 64)
+		}
+		if joinedAt == 0 {
+			if rawFolJoin, err := folJoinCmds[i].Result(); err == nil && rawFolJoin != "" {
+				joinedAt, _ = strconv.ParseInt(rawFolJoin, 10, 64)
+			}
+		}
 
 		result[domain] = InstanceHealth{
 			Domain:          domain,
@@ -278,6 +292,7 @@ func LoadInstanceHealthMap(redisClient *redis.Client, domains []string) (map[str
 			LastFailedAt:    lastFailedAt,
 			LastSuccessAt:   lastSuccessAt,
 			LastCheckedAt:   lastCheckedAt,
+			JoinedAt:        joinedAt,
 			Software:        sliceStringValue(values, 7),
 			SoftwareVersion: sliceStringValue(values, 8),
 			NodeName:        sliceStringValue(values, 9),

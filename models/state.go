@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/redis/go-redis/v9"
 	"github.com/sirupsen/logrus"
@@ -254,11 +256,16 @@ func (config *RelayState) SetConfig(key Config, value bool) {
 
 // AddSubscriber : Add new instance for subscriber list
 func (config *RelayState) AddSubscriber(domain Subscriber) {
-	config.RedisClient.HMSet(context.TODO(), "relay:subscription:"+domain.Domain, map[string]interface{}{
+	key := "relay:subscription:" + domain.Domain
+	now := strconv.FormatInt(time.Now().Unix(), 10)
+	pipe := config.RedisClient.Pipeline()
+	pipe.HMSet(context.TODO(), key, map[string]interface{}{
 		"inbox_url":   domain.InboxURL,
 		"activity_id": domain.ActivityID,
 		"actor_id":    domain.ActorID,
 	})
+	pipe.HSetNX(context.TODO(), key, "joined_at", now)
+	_, _ = pipe.Exec(context.TODO())
 
 	config.refresh()
 }
@@ -289,12 +296,17 @@ func (config *RelayState) SelectSubscriber(domain string) *Subscriber {
 
 // AddFollower : Add new instance for follower list
 func (config *RelayState) AddFollower(domain Follower) {
-	config.RedisClient.HMSet(context.TODO(), "relay:follower:"+domain.Domain, map[string]interface{}{
+	key := "relay:follower:" + domain.Domain
+	now := strconv.FormatInt(time.Now().Unix(), 10)
+	pipe := config.RedisClient.Pipeline()
+	pipe.HMSet(context.TODO(), key, map[string]interface{}{
 		"inbox_url":       domain.InboxURL,
 		"activity_id":     domain.ActivityID,
 		"actor_id":        domain.ActorID,
 		"mutually_follow": domain.MutuallyFollow,
 	})
+	pipe.HSetNX(context.TODO(), key, "joined_at", now)
+	_, _ = pipe.Exec(context.TODO())
 
 	config.refresh()
 }
