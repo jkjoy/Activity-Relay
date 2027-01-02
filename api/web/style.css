@@ -714,6 +714,16 @@ select.input option {
   font-weight: 600;
 }
 
+.metric-chip-blue {
+  background: var(--accent-soft);
+  color: var(--accent);
+  box-shadow: none;
+}
+
+.metric-chip-blue svg {
+  color: var(--accent);
+}
+
 .badge-icon-only {
   padding: 3px 7px;
   min-height: 22px;

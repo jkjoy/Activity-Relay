@@ -131,14 +131,15 @@
     return `
       <div class="instance-stats tabular">
         ${statsChips}
+        ${renderVersionChip(item)}
         ${renderProtocolChip(item.protocol)}
       </div>`;
   }
 
-  function renderVersionBadge(item) {
+  function renderVersionChip(item) {
     const label = formatSoftware(item.software, item.softwareVersion);
     if (!label) return '';
-    return `<span class="badge badge-blue mono" title="实例程序与版本：${escapeHTML(label)}">${softwareIcon(item.software)}<span>${escapeHTML(label)}</span></span>`;
+    return `<span class="metric-chip metric-chip-blue mono" title="实例程序与版本：${escapeHTML(label)}">${softwareIcon(item.software)}<span>${escapeHTML(label)}</span></span>`;
   }
 
   function showToast(msg, type = 'default') {
@@ -299,7 +300,6 @@
                   <a class="domain-link mono" href="${domainHref(item.domain)}" target="_blank" rel="noopener noreferrer">${escapeHTML(item.domain)}</a>
                   ${nodeNameHTML}
                   ${statusBadge}
-                  ${renderVersionBadge(item)}
                   ${limitedBadge}
                 </div>
                 ${renderMetricsHTML(item)}
@@ -417,7 +417,6 @@
                 <div class="instance-title-line">
                   <a class="domain-link mono" href="${domainHref(item.domain)}" target="_blank" rel="noopener noreferrer">${escapeHTML(item.domain)}</a>
                   <span class="badge badge-amber"><span class="dot dot-amber"></span>连续失败 ${escapeHTML(item.failCount || 1)} 次</span>
-                  ${renderVersionBadge(item)}
                 </div>
                 ${renderMetricsHTML(item)}
                 <div class="instance-meta tabular">
